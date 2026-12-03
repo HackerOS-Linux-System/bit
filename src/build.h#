@@ -185,6 +185,8 @@ end
 
 pub fn rust_triple(platform: string) -> string is
     if platform == "linux-aarch64" is return "aarch64-unknown-linux-musl" end
+    if platform == "linux-x86_64-gnu" is return "x86_64-unknown-linux-gnu" end
+    if platform == "linux-aarch64-gnu" is return "aarch64-unknown-linux-gnu" end
     if platform == "linux-riscv64" || platform == "linux-riscv64-musl" is return "riscv64gc-unknown-linux-musl" end
     if platform == "linux-x86_64" || platform == "linux" || platform == "" is
         return util::capture("uname -m") + "-unknown-linux-musl"
