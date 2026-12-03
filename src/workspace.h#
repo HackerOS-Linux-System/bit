@@ -244,6 +244,19 @@ fn warn_stale_locks(ms: [Member], p: project::Project) is
     end
 end
 
+;; Does the workspace root have sources of its own to build? A "virtual" workspace root (only [workspace] members, a Bit.hk with
+;; `lang => h#` for the edition/defaults, no src/main.h# / src/lib.h# / extra bins) must not fail with "no entry point".
+fn root_has_sources(p: project::Project) -> bool is
+    let ls: [string] = project::langs(p)
+    let mut i: int = 0
+    while i < array_len(ls) is
+        if project::entry_for(p, ls[i], "bin") != "" || project::entry_for(p, ls[i], "lib") != "" is return true end
+        if array_len(project::extra_bins(p, ls[i])) > 0 is return true end
+        i += 1
+    end
+    return false
+end
+
 ;; Builds the members (all, or `only`), dependencies first. Stops at the first failure.
 pub fn build_all(p: project::Project, o: build::BuildOpts, use_lock: bool, only: string) -> int is
     let ms: [Member] = selected(ordered(list(p)), only)
@@ -267,7 +280,7 @@ pub fn build_all(p: project::Project, o: build::BuildOpts, use_lock: bool, only:
         end
         i += 1
     end
-    if only == "" && array_len(project::langs(p)) > 0 is
+    if only == "" && root_has_sources(p) is
         ui::blank()
         ui::line(ui::cyan("▸") + " " + ui::bold(project::name_of(p)) + "  " + ui::dim("the workspace root's own sources"))
         if pipeline::build_one(p, o, use_lock, false) != 0 is return 1 end
