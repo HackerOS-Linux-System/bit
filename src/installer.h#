@@ -117,6 +117,10 @@ fn lib_manifest(dir: string) -> hk::Hk is
     return hk::hk_empty()
 end
 
+pub fn lang_of_dir(dir: string) -> string is
+    return detect_lang(dir, lib_manifest(dir), "")
+end
+
 fn detect_lang(dir: string, h: hk::Hk, hint: string) -> string is
     if hint != "" is return hint end
     let declared_all: [string] = index::parse_langs(util::or_default(hk::hk_pkg(h, "lang", ""), hk::hk_get(h, "build", "lang", "")))
@@ -277,7 +281,11 @@ pub fn ensure_ffi(name: string, o: InstallOpts) -> int is
     if lock::locked_name(e) == "" is return 1 end
     let dest: string = lib_dir(name, lock::locked_id(e))
     if !dir_exists(dest) is return 1 end
-    let lang: string = lock::locked_lang(e)
+    return ensure_ffi_dir(name, dest, lock::locked_lang(e), o, true)
+end
+
+;; The same for a library that lives in `dest` (an installed one, or a `path` dependency: `record` = false, no lock entry).
+pub fn ensure_ffi_dir(name: string, dest: string, lang: string, o: InstallOpts, record: bool) -> int is
     if lang != "hackerscript" && lang != "hsharp" is return 0 end
     if !build::have_toolchain(lang) is
         ui::warn(name + ": the " + project::lang_label(lang) + " toolchain was not found — cannot build the C-ABI facade")
@@ -299,7 +307,7 @@ pub fn ensure_ffi(name: string, o: InstallOpts) -> int is
     util::run("cp -f " + util::sq(dest + "/.bit/build/" + build::profile_name(bo) + "/" + art) + " " + util::sq(outdir + "/" + art) + " 2>/dev/null")
     if !file_exists(outdir + "/" + art) is return 1 end
     util::run("ln -sfn " + util::sq(".bit/out/" + art) + " " + util::sq(dest + "/" + art))
-    lock_record_output(name, "hlib")
+    if record is lock_record_output(name, "hlib") end
     return 0
 end
 
