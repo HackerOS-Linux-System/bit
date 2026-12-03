@@ -139,6 +139,29 @@ end
 ;; A library in another language than the project (an H# program using a HackerScript `mold`) reaches the
 ;; project through its .hlib. Say so, and say it loudly when that archive does not exist — the compiler
 ;; would otherwise only print a wall of search paths.
+;; `path` dependencies bypass the registry flow above, so they never got the cross-language bridge: an H# library next to a
+;; HackerScript project stayed without its C-ABI facade and `get <hlib:name>` could not bind it (and the reverse direction).
+fn cross_language_path(p: project::Project, dname: string, dir: string) is
+    let lang: string = installer::lang_of_dir(dir)
+    let mine: [string] = project::langs(p)
+    let file: string = dir + "/" + dname + ".hlib"
+    if lang == "" || array_len(mine) == 0 || util::array_has(mine, lang) || !file_exists(file) is return end
+    let base: installer::InstallOpts = installer::iopts(false, true, "hlib", lang, "", true, false)
+    if lang == "hsharp" && util::array_has(mine, "hackerscript") && !hlibcmd::has_facade(file) is
+        ui::note(dname + " is H# and its .hlib has no C-ABI facade — building it for HackerScript …")
+        if installer::ensure_ffi_dir(dname, dir, lang, base, false) == 0 is
+            ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from HackerScript with  get <hlib:" + dname + ">"))
+        else is
+            ui::warn(dname + ": could not build the C-ABI facade — HackerScript cannot call this library")
+        end
+    else if lang == "hackerscript" && util::array_has(mine, "hsharp") && !hlibcmd::has_native(file) is
+        ui::note(dname + " is HackerScript and its .hlib holds sources only — building its C-ABI facade for H# …")
+        if installer::ensure_ffi_dir(dname, dir, lang, base, false) == 0 is
+            ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  use \"hlib -> " + dname + "\" from \"" + dname + "\""))
+        end
+    end
+end
+
 fn report_cross_language(p: project::Project, dname: string, e: lock::Locked) is
     let lang: string = lock::locked_lang(e)
     let mine: [string] = project::langs(p)
@@ -203,6 +226,7 @@ fn ensure_one(p: project::Project, d: project::Dep, pk: Pick, pl: lock::Lock, us
         end
         link_into_cache(p, dname, dir)
         if installer::ensure_path_compiled(dname, dir, release, verbose) != 0 is return failed() end
+        cross_language_path(p, dname, dir)
         ui::ok(dname + "  " + ui::dim("path " + dir))
         return fine_no_lock()      ;; path deps are not part of the global install/lock
     end
