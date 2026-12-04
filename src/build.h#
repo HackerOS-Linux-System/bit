@@ -517,6 +517,7 @@ fn extern_link_lines(crate_dir: string) -> string is
     let rows: [string] = string_split(file_read(f), "\n")
     let mut out: string = ""
     let mut sys: string = ""
+    let mut nfacades: int = 0
     let mut i: int = 0
     while i < array_len(rows) is
         let cols: [string] = string_split(rows[i], "\t")
@@ -525,6 +526,7 @@ fn extern_link_lines(crate_dir: string) -> string is
             let nm: string = cols[1]
             let mode: string = if array_len(cols) >= 3 then cols[2] else "dynamic"
             if kind == "extern" is
+                nfacades += 1
                 let base: string = util::basename(nm)
                 let stem0: string = if string_ends_with(base, ".a") then string_slice(base, 0, string_len(base) - 2) else if string_ends_with(base, ".so") then string_slice(base, 0, string_len(base) - 3) else base
                 let libname: string = if string_starts_with(stem0, "lib") then string_slice(stem0, 3, string_len(stem0)) else stem0
@@ -535,6 +537,11 @@ fn extern_link_lines(crate_dir: string) -> string is
             end
         end
         i += 1
+    end
+    ;; Every H# C-ABI facade (`.a`) carries its own copy of the H# runtime/std (and of the H# libraries it depends on, e.g. nidus
+    ;; embeds colors). Linking two or more of them gives "duplicate symbol" for those identical copies; the first definition wins.
+    if nfacades >= 2 is
+        sys = sys + "    println!(\"cargo:rustc-link-arg=-Wl,--allow-multiple-definition\");\n"
     end
     return out + sys
 end
