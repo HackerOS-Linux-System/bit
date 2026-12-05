@@ -65,8 +65,15 @@ end
 ;; The target triple of the facade must be the one the H# compiler reports as its host (musl on Linux).
 ;; BIT_FFI_TARGET overrides it.
 pub fn ffi_target() -> string is
+    return ffi_target_for("")
+end
+
+;; Same, but a glibc platform (`linux-x86_64-gnu`, from `--platform` or `[build] platform`) gives a glibc facade, so that it
+;; links with system C libraries (libsodium.a, libstdc++.a …) that are built against glibc, not musl.
+pub fn ffi_target_for(platform: string) -> string is
     let e: string = env_get("BIT_FFI_TARGET")
     if e != "" is return e end
+    if string_ends_with(platform, "-gnu") is return rust_triple(platform) end
     let arch: string = string_trim(util::capture("uname -m"))
     return (if arch == "" then "x86_64" else arch end) + "-unknown-linux-musl"
 end
@@ -592,7 +599,13 @@ fn wire_crate(p: project::Project, crate_dir: string, vw: ViraWiring) -> int is
     let fn_text: string = "\nfn bit_native() {\n" + body + "}\n"
     if file_exists(brs) is
         let old: string = file_read(brs)
-        if string_contains(old, "fn bit_native()") is return 0 end
+        ;; bit_native() is regenerated on every build: its link lines depend on .hks-extern-links.txt, which changes
+        ;; (new facade, new --allow-multiple-definition …) — a stale copy used to keep old link errors alive.
+        let at: int = string_find(old, "\nfn bit_native() {")
+        if at >= 0 is
+            file_write(brs, string_slice(old, 0, at) + fn_text)
+            return 0
+        end
         file_write(brs, string_replace(old, "fn main() {", "fn main() {\n    bit_native();") + fn_text)
     else is
         file_write(brs, "fn main() {{\n    bit_native();\n}}\n" + fn_text)
@@ -731,7 +744,7 @@ fn build_hs_lib(p: project::Project, o: BuildOpts, entry: string, dir: string, o
             " --name " + util::sq(name) +
             " --lib-version " + util::sq(project::version_of(p)) +
             (if o.bo_sign != "" then " --sign " + util::sq(o.bo_sign) else "") +
-            (if o.bo_ffi || flags::ffi() then " --ffi --ffi-target " + util::sq(ffi_target()) +
+            (if o.bo_ffi || flags::ffi() then " --ffi --ffi-target " + util::sq(ffi_target_for(build_platform(p, o))) +
                 (if project::get(p, "ffi", "instantiate", "") != "" then " --ffi-inst " + util::sq(project::get(p, "ffi", "instantiate", "")) else "") else "")
         return run_step(p, "HackerScript  " + name + ".hlib" + (if o.bo_ffi then " (+ C-ABI facade)" else ""), cmd, o.bo_verbose)
     end
