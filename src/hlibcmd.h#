@@ -65,6 +65,14 @@ pub fn has_facade(file: string) -> bool is
     return string_trim(n) != "" && string_trim(n) != "0"
 end
 
+;; ... and for this target triple (`native/<triple>/`)? A musl facade cannot be linked into a glibc build and vice versa.
+pub fn has_facade_for(file: string, triple: string) -> bool is
+    if !has_facade(file) is return false end
+    if triple == "" is return true end
+    let n: string = util::capture("zstd -dc " + util::sq(file) + " 2>/dev/null | tar -t 2>/dev/null | grep -c '^native/" + triple + "/'")
+    return string_trim(n) != "" && string_trim(n) != "0"
+end
+
 fn size_of(file: string) -> string is
     return util::capture("du -h " + util::sq(file) + " 2>/dev/null | cut -f1")
 end
