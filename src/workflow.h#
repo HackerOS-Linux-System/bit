@@ -141,13 +141,20 @@ end
 ;; would otherwise only print a wall of search paths.
 ;; `path` dependencies bypass the registry flow above, so they never got the cross-language bridge: an H# library next to a
 ;; HackerScript project stayed without its C-ABI facade and `get <hlib:name>` could not bind it (and the reverse direction).
+;; the triple the project's H# facades must carry ("" = whatever is there)
+fn facade_triple(p: project::Project) -> string is
+    let pl: string = project::get(p, "build", "platform", "")
+    if string_ends_with(pl, "-gnu") is return build::rust_triple(pl) end
+    return ""
+end
+
 fn cross_language_path(p: project::Project, dname: string, dir: string) is
     let lang: string = installer::lang_of_dir(dir)
     let mine: [string] = project::langs(p)
     let file: string = dir + "/" + dname + ".hlib"
     if lang == "" || array_len(mine) == 0 || util::array_has(mine, lang) || !file_exists(file) is return end
-    let base: installer::InstallOpts = installer::iopts(false, true, "hlib", lang, "", true, false)
-    if lang == "hsharp" && util::array_has(mine, "hackerscript") && !hlibcmd::has_facade(file) is
+    let base: installer::InstallOpts = installer::iopts(false, true, "hlib", lang, project::get(p, "build", "platform", ""), true, false)
+    if lang == "hsharp" && util::array_has(mine, "hackerscript") && !hlibcmd::has_facade_for(file, facade_triple(p)) is
         ui::note(dname + " is H# and its .hlib has no C-ABI facade — building it for HackerScript …")
         if installer::ensure_ffi_dir(dname, dir, lang, base, false) == 0 is
             ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from HackerScript with  get <hlib:" + dname + ">"))
@@ -169,9 +176,9 @@ fn report_cross_language(p: project::Project, dname: string, e: lock::Locked) is
         let file: string = hlibcmd::locate(dname)
         ;; mirror image: a HackerScript project using an H# library — its .hlib has a native .so, but only C++-mangled
         ;; symbols; `h# lib build --ffi` adds the C-ABI facade (hksh_<lib>_*) that `get <hlib:…>` binds to typed wrappers
-        if file != "" && lang == "hsharp" && util::array_has(mine, "hackerscript") && !hlibcmd::has_facade(file) is
+        if file != "" && lang == "hsharp" && util::array_has(mine, "hackerscript") && !hlibcmd::has_facade_for(file, facade_triple(p)) is
             ui::note(dname + " is H# and its .hlib has no C-ABI facade — building it for HackerScript …")
-            let base2: installer::InstallOpts = installer::iopts(false, true, "hlib", "hsharp", "", true, false)
+            let base2: installer::InstallOpts = installer::iopts(false, true, "hlib", "hsharp", project::get(p, "build", "platform", ""), true, false)
             if installer::ensure_ffi(dname, base2) == 0 is
                 ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from HackerScript with  get <hlib:" + dname + ">"))
                 return
@@ -184,7 +191,7 @@ fn report_cross_language(p: project::Project, dname: string, e: lock::Locked) is
             ;; For an H# project bit builds that bridge itself: the library is recompiled with `hackerc hlib build --ffi`.
             if util::array_has(mine, "hsharp") && lang == "hackerscript" is
                 ui::note(dname + " is HackerScript and its .hlib holds sources only — building its C-ABI facade for H# …")
-                let base: installer::InstallOpts = installer::iopts(false, true, "hlib", "hackerscript", "", true, false)
+                let base: installer::InstallOpts = installer::iopts(false, true, "hlib", "hackerscript", project::get(p, "build", "platform", ""), true, false)
                 if installer::ensure_ffi(dname, base) == 0 is
                     ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  use \"hlib -> " + dname + "\" from \"" + dname + "\""))
                     return
