@@ -164,7 +164,7 @@ fn cross_language_path(p: project::Project, dname: string, dir: string) is
     else if lang == "hackerscript" && util::array_has(mine, "hsharp") && !hlibcmd::has_native(file) is
         ui::note(dname + " is HackerScript and its .hlib holds sources only — building its C-ABI facade for H# …")
         if installer::ensure_ffi_dir(dname, dir, lang, base, false) == 0 is
-            ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  use \"hlib -> " + dname + "\" from \"" + dname + "\""))
+            ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  get [hlib::" + dname + "]   (edition 2026: use \"hlib -> " + dname + "\" from \"" + dname + "\")"))
         end
     end
 end
@@ -193,7 +193,7 @@ fn report_cross_language(p: project::Project, dname: string, e: lock::Locked) is
                 ui::note(dname + " is HackerScript and its .hlib holds sources only — building its C-ABI facade for H# …")
                 let base: installer::InstallOpts = installer::iopts(false, true, "hlib", "hackerscript", project::get(p, "build", "platform", ""), true, false)
                 if installer::ensure_ffi(dname, base) == 0 is
-                    ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  use \"hlib -> " + dname + "\" from \"" + dname + "\""))
+                    ui::ok(dname + "  " + ui::dim("C-ABI facade ready — use it from H# with  get [hlib::" + dname + "]   (edition 2026: use \"hlib -> " + dname + "\" from \"" + dname + "\")"))
                     return
                 end
             end
