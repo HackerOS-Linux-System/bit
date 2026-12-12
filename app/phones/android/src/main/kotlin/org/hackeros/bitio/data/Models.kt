@@ -269,7 +269,7 @@ fun compatNotes(entry: LibEntry, doc: HkDoc, libs: List<LibEntry>): List<Pair<Bo
     val pkg = doc["package"].orEmpty()
     val ed = doc["edition"].orEmpty()
     ed["toolchain"]?.takeIf { it.isNotEmpty() }?.let { notes += true to "Needs the H# toolchain $it or newer (h# --version)." }
-    ed["edition"]?.takeIf { it.isNotEmpty() }?.let { notes += true to "Edition $it (files without using \"<year>\" use it)." }
+    ed["edition"]?.takeIf { it.isNotEmpty() }?.let { notes += true to "Edition $it (files without using: <year> use it)." }
     val link = doc["build"]?.get("link").orEmpty()
     if (link.isNotEmpty() && link != "static") notes += false to "[build] link => $link - bit only links statically and rejects this."
     doc["build"]?.get("platform")?.takeIf { it.isNotEmpty() }?.let { notes += true to "Cross-compiles for $it." }
