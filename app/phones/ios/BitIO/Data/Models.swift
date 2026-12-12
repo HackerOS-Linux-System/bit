@@ -336,7 +336,7 @@ func compatNotes(_ entry: LibEntry, _ doc: HkDoc, _ libs: [LibEntry]) -> [Compat
         notes.append(CompatNote(ok: true, text: "Needs the H# toolchain \(v) or newer (h# --version)."))
     }
     if let v = doc["edition"]["edition"], !v.isEmpty {
-        notes.append(CompatNote(ok: true, text: "Edition \(v) (files without using \"<year>\" use it)."))
+        notes.append(CompatNote(ok: true, text: "Edition \(v) (files without using: <year> use it)."))
     }
     if let link = doc["build"]["link"], !link.isEmpty, link != "static" {
         notes.append(CompatNote(ok: false, text: "[build] link => \(link) - bit only links statically and rejects this."))
