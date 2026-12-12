@@ -8,7 +8,7 @@ mod highlight
 mod state
 mod load
 mod ui
-mod langs
+mod lang
 mod apidoc
 mod diff
 mod screens
