@@ -112,7 +112,7 @@ fn cmd_list() -> int is
     end
     ui::blank()
     if missing > 0 is
-        ui::fail(to_string(missing) + " librar" + (if missing == 1 then "y has" else "ies have") + " no .hlib — `use \"hlib -> name\"` will not find it")
+        ui::fail(to_string(missing) + " librar" + (if missing == 1 then "y has" else "ies have") + " no .hlib — `get [hlib::name]` (edition 2026: `use \"hlib -> name\"`) will not find it")
         return 1
     end
     return 0
