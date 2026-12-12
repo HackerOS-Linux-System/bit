@@ -310,7 +310,7 @@ end
 ;;   [package]
 ;;   -> lang => h#
 ;;   [edition]
-;;   -> edition   => 2026     default H# edition for files without `using "<year>"`
+;;   -> edition   => 2026     default H# edition for files without `using: <year>`
 ;;   -> toolchain => 0.9      the H# this project needs: `h# --version` must report 0.9 or NEWER
 ;;
 ;; The section belongs to H# alone: it is read only when `lang` names H# (explicitly — `h#`,
@@ -318,7 +318,7 @@ end
 ;; Bit.hk without `lang` it is ignored, and `bit check` / `bit build` say so. Both keys are optional.
 ;;
 ;;   edition    precedence for a file without `using`:  h# --edition flag  >  HSHARP_EDITION
-;;              >  [edition]  >  newest edition. A file's own `using "<year>"` always wins, and a
+;;              >  [edition]  >  newest edition. A file's own `using: <year>` always wins, and a
 ;;              dependency keeps its own [edition].
 ;;   toolchain  a minimum, not a pin: a newer H# is fine, an older one is an error (see
 ;;              `build::check_toolchain`, which asks the compiler itself via `h# --version`).
