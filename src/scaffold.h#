@@ -25,7 +25,7 @@ fn manifest(name: string, lang: string, is_lib: bool, gen: string) -> string is
     end
     m = m + "\n"
     if lang == "hsharp" is
-        m = m + "! default edition for files without `using \"<year>\"` (read only because lang => h#)\n" +
+        m = m + "! default edition for files without `using: <year>` (read only because lang => h#)\n" +
             "[edition]\n" +
             "-> edition => 2026\n" +
             "! -> toolchain => 0.9      minimum H# version (`h# --version`); newer is fine, older is an error\n\n"
