@@ -297,7 +297,7 @@ pub fn compat_notes(l: Lib, h: hk::Hk, idx: Index) -> [Note] is
     end
     let edition: string = hk::get(h, "edition", "edition")
     if edition != "" is
-        notes = array_push(notes, Note { ok: true, text: "Edition " + edition + " (files without using \"<year>\" use it)." })
+        notes = array_push(notes, Note { ok: true, text: "Edition " + edition + " (files without using: <year> use it)." })
     end
     let link: string = hk::get(h, "build", "link")
     if link != "" && link != "static" is
