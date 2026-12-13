@@ -1,4 +1,15 @@
 use <mode:website>
+use <site:lang=en>
+
+head {
+<meta name="description" content="bit.io settings: GitHub token and offline data.">
+<meta name="theme-color" content="#ec4899">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bit.io">
+<meta property="og:title" content="Settings — bit.io">
+<meta property="og:description" content="bit.io settings: GitHub token and offline data.">
+<link rel="icon" type="image/png" href="images/icon.png">
+}
 !! Ustawienia: token GitHub (tylko w tej przegladarce) i dane offline.
 include <jsutil>
 include <platform>
@@ -120,7 +131,9 @@ fun render_cache() [
         if s.libraries == 1 [
             libs_word = " library"
         ]
-        st_cache_out.textContent = (s.entries as Str) + plural(s.entries, " saved item", " saved items") + " (" + format_bytes(s.bytes) + ") · " + (s.libraries as Str) + libs_word + " readable offline."
+        let items = (s.entries as Str) + plural(s.entries, " saved item", " saved items")
+        let readable = (s.libraries as Str) + libs_word + " readable offline."
+        st_cache_out.textContent = items + " (" + format_bytes(s.bytes) + ") · " + readable
     ]
 ]
 
@@ -153,7 +166,20 @@ fun field_label(text: Str, target: Str) [
 ]
 
 fun token_panel() [
-    st_input = ha("input", ["id", "token-input", "class", "search", "type", "password", "placeholder", "ghp_… or github_pat_…", "autocomplete", "off", "spellcheck", "false"], [])
+    st_input = ha("input", [
+        "id",
+        "token-input",
+        "class",
+        "search",
+        "type",
+        "password",
+        "placeholder",
+        "ghp_… or github_pat_…",
+        "autocomplete",
+        "off",
+        "spellcheck",
+        "false"
+    ], [])
     st_show = ha("input", ["type", "checkbox", "id", "token-show"], [])
     st_status = ha("p", ["id", "token-status", "class", "status", "role", "status"], [])
     st_rate = ha("p", ["id", "token-rate", "class", "status", "role", "status"], [])
@@ -166,8 +192,27 @@ fun token_panel() [
     st_show.addEventListener("change", on_show_change)
     end h("section", "panel", [
         h("h2", "", ["GitHub token"]),
-        h("p", "", ["When you open a library, bit.io asks GitHub's API for its file tree (languages and the source browser) and its releases. Anonymous requests are limited to ", h("b", "", ["60 per hour"]), " per IP address; with a personal access token the limit is ", h("b", "", ["5,000 per hour"]), "."]),
-        h("p", "muted", ["The token is used ", h("b", "", ["only on a library's detail page"]), " and only for ", h("code", "", ["api.github.com"]), ". It is never sent to raw.githubusercontent.com or to bit.io. A token with ", h("b", "", ["no scopes"]), " (or a fine-grained, read-only, public-repositories token) is enough — ", link_out("https://github.com/settings/personal-access-tokens/new", "", ["create one ↗"]), "."]),
+        h("p", "", [
+            cat([
+                "When you open a library, bit.io asks GitHub's API for its file tree (languages and the source ",
+                "browser) and its releases. Anonymous requests are limited to "
+            ]),
+            h("b", "", ["60 per hour"]),
+            " per IP address; with a personal access token the limit is ",
+            h("b", "", ["5,000 per hour"]),
+            "."
+        ]),
+        h("p", "muted", [
+            "The token is used ",
+            h("b", "", ["only on a library's detail page"]),
+            " and only for ",
+            h("code", "", ["api.github.com"]),
+            ". It is never sent to raw.githubusercontent.com or to bit.io. A token with ",
+            h("b", "", ["no scopes"]),
+            " (or a fine-grained, read-only, public-repositories token) is enough — ",
+            link_out("https://github.com/settings/personal-access-tokens/new", "", ["create one ↗"]),
+            "."
+        ]),
         field_label("Personal access token", "token-input"),
         st_input,
         h("label", "check", [st_show, " Show token"]),
@@ -184,7 +229,13 @@ fun offline_panel() [
     st_clear_btn.addEventListener("click", on_cache_clear)
     end h("section", "panel", [
         h("h2", "", ["Offline mode"]),
-        h("p", "", ["Libraries you open are saved in this browser (details, README, file tree, files you read, releases). Without a connection the site still opens and shows that saved copy, with a notice at the top."]),
+        h("p", "", [
+            cat([
+                "Libraries you open are saved in this browser (details, README, file tree, files you read, ",
+                "releases). Without a connection the site still opens and shows that saved copy, with a notice at ",
+                "the top."
+            ])
+        ]),
         st_cache_out,
         st_sw,
         h("div", "actions", [st_clear_btn])
@@ -192,7 +243,7 @@ fun offline_panel() [
 ]
 
 fun main() [
-    head_setup("Settings — bit.io", "bit.io settings: GitHub token and offline data.")
+    page_title("Settings — bit.io")
     let main_el = page_shell("settings", "wrap page", false)
     dom_add(main_el, [h("h1", "", ["Settings"]), h("p", "lead", ["Everything here is stored only in this browser."]), token_panel(), offline_panel()])
     init_chrome()
