@@ -403,6 +403,74 @@ applies to the members that declare it. A dependency is built with **its own** `
 the package that uses it. Every other language sees `BIT_FEATURES=fast,simd` (and `BIT_FEATURE_DEPS`) in the environment
 of compilers and hooks.
 
+## What is new in 0.5 — incremental builds, remembered libraries, `--daemon`
+
+### Builds that are skipped when nothing changed
+
+bit remembers what it built. After every **successful** build of a member / language it writes a stamp
+(`cache/state/<member>-<profile>-<lang>-<opts>.stamp`) holding one hash for each of the things the result depends on:
+
+| component | what goes into it |
+|---|---|
+| sources | every file of the project (path + content) except `cache/`, `.bit/`, `target/`, `.git/`, `node_modules/`, `dist/`, `Bit.lock` and nested projects |
+| dependencies | git/index libraries: checksum + their compiled archive; registry packages: locked checksum; `path` dependencies: their whole tree + archive |
+| options | profile, language, platform, `--emit`, `--bin`, `--ffi`, `--sign`, features, edition, `[build] flags` |
+| compiler | path and `--version` of `h#` / `hackerc` / `hl` |
+| environment | `HSHARP_EDITION`, `RUSTFLAGS`, `CFLAGS`, `CXXFLAGS`, `LDFLAGS`, `CC`, `CXX` |
+
+plus size and mtime of every file the build produced. If all of it is unchanged the build prints `up to date` and
+compiles nothing (hooks, native parts and generators are skipped too); otherwise bit says why it rebuilds
+(`sources changed`, `dependencies changed`, `compiler changed`, `output … is missing or was modified` …).
+A failed build never writes or replaces a stamp — so in a workspace where member 5 fails, members 1–4 stay built, and
+after you fix 5 only 5 (and what depends on it) is compiled.
+
+```
+bit                     # nothing changed → "workspace built 0.15s  (0 built, 2 up to date)"
+bit --rebuild           # ignore the stamps for this run (they are rewritten afterwards)
+bit --no-incremental    # no stamps at all           (settings: bit settings set incremental off)
+```
+
+### Libraries are not downloaded or built again
+
+* **Dependencies as a unit.** After a fully successful install bit stores `cache/state/deps-*.stamp`
+  (what Bit.hk/Bit.lock ask for + what is installed and compiled). While both still match, `bit build` does not run
+  `git ls-remote`, resolve ranges, hash library trees, inspect archives or look for cross-language facades — whatever
+  fails later in the build, the next run starts from here. `bit install --force`, `bit upgrade`, `--no-lock` and `--locked` always do the full work.
+* **Installed copies know who they are.** Every copy has `.bit/installed.json` (its lock entry) and `.bit/pristine`
+  (checksum of the files as fetched). If the global `bit.lock` is missing — a fresh container, another user, a CI cache
+  that kept only `cache/` with `[directories] file => project` — bit *adopts* the copy instead of cloning it again.
+  The entry is also written **before** the library is compiled, so a failed compile or a killed process no longer
+  forgets a library that was already downloaded.
+* **A compiled library is never wiped by its own build output.** "Are these the files I already have?" is answered from
+  `.bit/pristine`, not by hashing a directory that a native build (`target/`, caches) has since changed.
+* Path dependencies (also workspace members used as dependencies) are rebuilt by the same stamps instead of a
+  "file newer than archive" guess, and an unchanged archive keeps its mtime so dependents are not invalidated.
+* `Bit.lock` and the global `bit.lock` are rewritten only when their content changes.
+
+### `--daemon` (optional)
+
+```
+bit --daemon              # or: bit build --daemon / bit run --daemon
+bit daemon [status|start|stop|restart|log] [--all]
+```
+
+Without `--daemon` bit never starts, contacts or leaves a background process. With it, one daemon per project/workspace
+trades CPU and memory for waiting time:
+
+* **builds ahead** — after your first `bit --daemon` it watches the sources (project, members and `path` dependencies,
+  by stat — nothing is read) and, a moment after they change, runs the same build in the background at `nice 10`;
+* **answers at once** — when you ask and nothing changed since a finished build, the answer is immediate; a failed
+  build is replayed (same error, nothing recompiled); a request that arrives while the background build of the same
+  thing runs simply joins it;
+* **parallel members** — independent workspace members are compiled at the same time, in waves of the dependency graph,
+  at most `--jobs` (default 4) at once; dependencies of all members are installed first, one member after another;
+* **stops by itself** after `BIT_DAEMON_IDLE` minutes without a request (default 20, `0` = never; `bit settings set daemon-idle 5`).
+
+The daemon only runs ordinary `bit build`s (the same stamps, outputs and `Bit.lock`), so results do not depend on it; if it cannot be
+started (no `setsid`) or dies, bit builds in the foreground. Its files live in `~/.hackeros/bit/daemon/<key>/` (`daemon.log`). Linux only.
+
+Tests: `scripts/test-incremental.sh path/to/bit` (add `BIT_TEST_NETWORK=1` for the library-adoption check).
+
 ## Where libraries live, and what runs before the build (`[directories]`)
 
 Available for **every** language (`h#`, `hl`, `hs`):
