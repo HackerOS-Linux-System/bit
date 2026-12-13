@@ -1,4 +1,10 @@
 use <mode:website>
+use <site:lang=en>
+
+head {
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ec4899">
+}
 !! Strona "brak polaczenia" (service worker serwuje ja z cache, wiec build.sh wkleja jej JS inline).
 !! Bez wlasnego bloku `style { }` - patrz uwaga w 404.hcs.
 include <jsutil>
@@ -12,8 +18,7 @@ fun on_retry(e) [
 ]
 
 fun main() [
-    document.documentElement.setAttribute("lang", "en")
-    document.title = "Offline — bit.io"
+    page_title("Offline — bit.io")
     let retry = ha("button", ["class", "btn", "type", "button"], ["Try again"])
     retry.addEventListener("click", on_retry)
     dom_add(app_root(), ha("main", ["class", "wrap page", "style", "text-align:center;padding-top:14vh"], [
