@@ -3,7 +3,10 @@ const RE_FENCE = "^( {0,3})(`{3,}|~{3,})\\s*([^`\\s]*)[^`]*$"
 const RE_HEADING = "^ {0,3}(#{1,6})\\s+(.*?)(?:\\s+#+)?\\s*$"
 const RE_HR = "^ {0,3}([-*_])(?:\\s*\\1){2,}\\s*$"
 const RE_ITEM = "^(\\s*)([-*+]|\\d{1,9}[.)])(\\s+)(.*)$"
-const RE_HTML_BLOCK = "^\\s{0,3}(?:<!--|<\\/?(?:p|div|details|summary|center|h[1-6]|table|thead|tbody|tfoot|tr|td|th|caption|ul|ol|li|dl|dt|dd|picture|figure|figcaption|blockquote|section|hr|br|img|a)\\b)"
+let RE_HTML_BLOCK = cat([
+    "^\\s{0,3}(?:<!--|<\\/?(?:p|div|details|summary|center|h[1-6]|table|thead|tbody|tfoot|tr|td|th|captio",
+    "n|ul|ol|li|dl|dt|dd|picture|figure|figcaption|blockquote|section|hr|br|img|a)\\b)"
+])
 const RE_URL_PART = "\\(\\s*(&lt;[^&]*?&gt;|[^\\s()]*(?:\\([^\\s()]*\\)[^\\s()]*)*)(?:\\s+&quot;(.*?)&quot;)?\\s*\\)"
 
 struct RefDef [
@@ -69,7 +72,13 @@ fun markdown_to_html(src: Str) -> Str [
 ]
 
 fun is_block_start(line: Str) -> Bool [
-    end re_test(RE_FENCE, "", line) or re_test(RE_HEADING, "", line) or re_test("^ {0,3}>", "", line) or re_test(RE_ITEM, "", line) or re_test(RE_HR, "", line) or re_test(RE_HTML_BLOCK, "i", line)
+    if re_test(RE_FENCE, "", line) or re_test(RE_HEADING, "", line) [
+        end true
+    ]
+    if re_test("^ {0,3}>", "", line) or re_test(RE_ITEM, "", line) [
+        end true
+    ]
+    end re_test(RE_HR, "", line) or re_test(RE_HTML_BLOCK, "i", line)
 ]
 
 fun join_paragraph(lines) -> Str [
@@ -532,7 +541,11 @@ fun md_inline(text: Str) -> Str [
 
 !! ---- sanityzacja ----
 const MD_ID_PREFIX = "user-content-"
-let md_allowed = word_set("a abbr b blockquote br caption center code dd del details div dl dt em figcaption figure h1 h2 h3 h4 h5 h6 hr i img input ins kbd li mark ol p pre s small span strong sub summary sup table tbody td tfoot th thead tr u ul")
+let md_allowed = word_set(cat([
+    "a abbr b blockquote br caption center code dd del details div dl dt em figcaption figure h1 h2 h3 ",
+    "h4 h5 h6 hr i img input ins kbd li mark ol p pre s small span strong sub summary sup table tbody td ",
+    "tfoot th thead tr u ul"
+]))
 let md_drop = word_set("script style iframe object embed noscript template form svg math link meta base title head source")
 let md_align = word_set("left right center justify")
 let md_align_tags = word_set("p div td th img h1 h2 h3 h4 h5 h6 table")
