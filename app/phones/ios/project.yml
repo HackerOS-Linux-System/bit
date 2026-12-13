@@ -10,7 +10,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"          # overridden on the xcodebuild command line by CI
+    MARKETING_VERSION: "0.5.0"          # overridden on the xcodebuild command line by CI
     CURRENT_PROJECT_VERSION: "1"        # overridden on the xcodebuild command line by CI
     IPHONEOS_DEPLOYMENT_TARGET: "16.0"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
