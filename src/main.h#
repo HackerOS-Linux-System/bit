@@ -33,6 +33,7 @@ end
 fn main() is
     let args: [string] = env::args()
     let argc: int = array_len(args)
+    if env_get("BIT_SELF") == "" is env_set("BIT_SELF", util::resolve_self(arg_at(args, 0))) end
 
     let mut release:   bool   = false
     let mut debug:     bool   = false
@@ -90,6 +91,9 @@ fn main() is
                 "--force"   | "-f" => is force = true end
                 "--no-build"       => is no_build = true end
                 "--no-lock"        => is use_lock = false end
+                "--daemon"         => is env_set("BIT_DAEMON", "1") end                  ;; optional background daemon: watches, builds ahead, builds members in parallel
+                "--rebuild"        => is env_set("BIT_REBUILD", "1") end                 ;; ignore build stamps this run (they are rewritten)
+                "--no-incremental" => is env_set("BIT_INCREMENTAL", "off") end          ;; no stamps at all
                 "--global"  | "-g" => is global = true end
                 "--all"            => is everything = true end
                 "--lib"            => is is_lib = true end
@@ -247,6 +251,9 @@ fn main() is
             "verify" => is rc = cli::cmd_verify(first) end
             "hlib" | "hlibs" => is rc = cli::cmd_hlib(first, arg_at(pos, 1), verbose) end
             "doctor" => is rc = cli::cmd_doctor() end
+            "daemon" => is rc = cli::cmd_daemon(first, verbose, everything) end
+            ;; internal: the daemon process itself (daemon.h#)
+            "__daemon-run" => is rc = cli::daemon_run(first) end
             ;; internal: Bit.hk diagnostics render in a child process (see hkdiag.h#)
             "__hk-diag" => is rc = hkdiag::child_main(first, false) end
             "__hk-lint" => is rc = hkdiag::child_main(first, true) end
