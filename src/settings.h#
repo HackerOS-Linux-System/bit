@@ -29,7 +29,9 @@ fn catalog() -> [string] is
         "extra-indexes|BIT_EXTRA_INDEXES|additional indexes, comma separated|URLs or file paths",
         "vira-list-url|BIT_VIRA_LIST_URL|where `vira` dependencies are looked up|a URL",
         "prebuilt|BIT_PREBUILT|use .bit packages from GitHub releases instead of building libraries|off | auto | only",
-        "mount|BIT_MOUNT|how .bit packages are opened (SquashFS)|auto | fuse | kernel | extract"
+        "mount|BIT_MOUNT|how .bit packages are opened (SquashFS)|auto | fuse | kernel | extract",
+        "incremental|BIT_INCREMENTAL|skip builds whose inputs did not change (build stamps)|on (default) | off",
+        "daemon-idle|BIT_DAEMON_IDLE|minutes without a request after which `--daemon` exits|a number (default 20, 0 = never)"
     ]
 end
 
