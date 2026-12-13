@@ -446,7 +446,10 @@ async fun api_run() [
         ]
         files = files.slice(0, 150)
         if is_null(tree.value) or files.length == 0 [
-            let msg = "No H#, HackerScript or Hacker Lang sources (.h#, .hcs, .hl) — the API view is generated from their public functions, types and constants."
+            let msg = cat([
+                "No H#, HackerScript or Hacker Lang sources (.h#, .hcs, .hl) — the API view is generated from their ",
+                "public functions, types and constants."
+            ])
             if is_null(tree.value) [
                 let where = ""
                 if ap_repo.dir != "" [
@@ -519,10 +522,28 @@ fun on_kind_toggle(e) [
 fun api_render(items, saved: Int) [
     ap_items = items
     if items.length == 0 [
-        dom_set(ap_box, [h("p", "empty-note", ["No public items found (H#: `pub fn` / `pub struct` / `pub const` · HackerScript: `fun` / `struct` / `const` · Hacker Lang: `: name def`, `=> export`, `% CONST`)."])])
+        dom_set(ap_box, [
+            h("p", "empty-note", [
+                cat([
+                    "No public items found (H#: `pub fn` / `pub struct` / `pub const` · HackerScript: `fun` / `struct` / ",
+                    "`const` · Hacker Lang: `: name def`, `=> export`, `% CONST`)."
+                ])
+            ])
+        ])
         end 0
     ]
-    ap_filter = ha("input", ["class", "src-filter", "type", "search", "placeholder", "Filter by name or docs…", "aria-label", "Filter the API", "autocomplete", "off"], [])
+    ap_filter = ha("input", [
+        "class",
+        "src-filter",
+        "type",
+        "search",
+        "placeholder",
+        "Filter by name or docs…",
+        "aria-label",
+        "Filter the API",
+        "autocomplete",
+        "off"
+    ], [])
     ap_kinds = word_set("fn struct enum const")
     let chips = h("div", "chips api-kinds", [])
     ap_count = h("span", "muted small", [])
@@ -553,14 +574,33 @@ fun api_render(items, saved: Int) [
     ]
     for file in order [
         let mod = js_get(modules, file)
-        let d = ha("details", ["class", "api-mod", "open", ""], [h("summary", "", [h("code", "", [mod_name(file)]), h("span", "muted small", ["  " + (mod.length as Str) + plural(mod.length, " item", " items")])])])
+        let d = ha("details", [
+            "class",
+            "api-mod",
+            "open",
+            ""
+        ], [
+            h("summary", "", [
+                h("code", "", [mod_name(file)]),
+                h("span", "muted small", ["  " + (mod.length as Str) + plural(mod.length, " item", " items")])
+            ])
+        ])
         for it in mod [
             let head_kids = [h("span", "api-kind is-" + it.kind, [it.kind]), api_code(it.sig, file)]
             if it.owner != "" [
                 head_kids.push(h("span", "api-owner muted small", ["impl " + it.owner]))
             ]
             head_kids.push(link(source_hash(file, ":L" + (it.line as Str)), "api-src", ["source"]))
-            let art = ha("article", ["class", "api-item", "id", "api-" + re_replace("\\W+", "g", mod_name(file), "-") + "-" + it.name, "data-kind", it.kind, "data-text", (it.name + " " + it.doc).toLowerCase()], [h("header", "", head_kids)])
+            let art = ha("article", [
+                "class",
+                "api-item",
+                "id",
+                "api-" + re_replace("\\W+", "g", mod_name(file), "-") + "-" + it.name,
+                "data-kind",
+                it.kind,
+                "data-text",
+                (it.name + " " + it.doc).toLowerCase()
+            ], [h("header", "", head_kids)])
             if it.doc != "" [
                 art.append(doc_node(it.doc))
             ]
