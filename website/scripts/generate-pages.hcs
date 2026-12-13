@@ -117,7 +117,9 @@ fun main() [
         for p in pages [
             rows.push("  <url><loc>" + esc(site + "/" + p) + "</loc></url>")
         ]
-        let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n" + rows.join("\n") + "\n</urlset>\n"
+        let xml_head = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        let urlset = "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n"
+        let xml = xml_head + urlset + rows.join("\n") + "\n</urlset>\n"
         fs.writeFileSync(path.join(dist, "sitemap.xml"), xml)
         note = " + sitemap.xml"
     ]
