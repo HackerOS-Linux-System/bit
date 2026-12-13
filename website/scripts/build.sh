@@ -18,6 +18,11 @@ trap 'rm -rf "$TMP"' EXIT
 # strona:plik-js — `hackerc website` zawsze pisze index.html + app.js, wiec kazda strone
 # budujemy osobno, a potem nadajemy jej wlasne nazwy.
 PAGES="index:home lib:lib about:about settings:settings"
+# strony statyczne dostaja prerendering (--ssr: tresc w HTML dla robotow i bez JS); lib zalezy od ?name=, wiec nie
+SSR_PAGES=" index about settings 404 offline_page "
+FLAGS="--minify"
+SSR_OK=0
+if [ -d node_modules/jsdom ]; then export NODE_PATH="$PWD/node_modules${NODE_PATH:+:$NODE_PATH}"; SSR_OK=1; else echo "note: node_modules/jsdom missing - building without --ssr (run npm ci)"; fi
 # strony serwowane pod dowolnym adresem (404) albo z cache workera (offline): JS wklejamy do HTML
 INLINE_PAGES="404 offline_page:offline"
 
@@ -29,8 +34,11 @@ build_page() {
   local dir="$TMP/$src"
   mkdir -p "$dir"
   # blad kompilacji bywa zglaszany tylko w tekscie (kod wyjscia 0) - sprawdzamy tez wyjscie
-  if ! (cd cmd && "$HACKERC" website "$src.hcs" -o "$dir") >"$TMP/$src.log" 2>&1 \
-     || grep -Eq 'hackerc-self\]|hackerc: |error\[' "$TMP/$src.log" \
+  local flags="$FLAGS"
+  case "$SSR_PAGES" in *" $src "*) [ "$SSR_OK" = 1 ] && flags="$flags --ssr" ;; esac
+  # shellcheck disable=SC2086
+  if ! (cd cmd && "$HACKERC" website "$src.hcs" -o "$dir" $flags) >"$TMP/$src.log" 2>&1 \
+     || grep -E 'hackerc-self\]|hackerc: |error\[' "$TMP/$src.log" | grep -vq ostrzezenie \
      || [ ! -s "$dir/index.html" ] || [ ! -s "$dir/app.js" ]; then
     echo "::error::compiling cmd/$src.hcs failed"
     cat "$TMP/$src.log"
