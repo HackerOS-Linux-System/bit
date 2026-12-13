@@ -180,6 +180,12 @@ jobs:
           grep -q native-ran out/log
           test -f .bit/native.ok
 
+      - name: Incremental builds and the optional daemon (0.5)
+        run: |
+          set -euo pipefail
+          export BIT_INDEX_FILE="$PWD/index/repository.json"
+          bash scripts/test-incremental.sh "$PWD/cache/build/release/bit"
+
       - name: Index lookups use the repository in this checkout
         run: |
           set -euo pipefail
