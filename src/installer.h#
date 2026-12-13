@@ -39,11 +39,52 @@ pub fn begin_update() is
     net::set_update(true)
 end
 
+;; ── Install records (bit 0.5) ────────────────────────────────────────────────
+;; Every installed copy carries its own record, `<copy>/.bit/installed.json` (one lock line), and the checksum of
+;; the files as they were fetched, `<copy>/.bit/pristine`. They make the copy self-describing: when the global
+;; bit.lock is gone (a fresh container, another user, a CI cache that kept only `cache/`) or the process died
+;; between "files placed" and "lock written", bit ADOPTS the copy instead of downloading it again.
+
+fn marker_path(name: string, id: string) -> string is
+    return lib_dir(name, id) + "/.bit/installed.json"
+end
+
+fn pristine_path(dest: string) -> string is
+    return dest + "/.bit/pristine"
+end
+
+;; Writes the entry into the global lock and into the copy's own record.
+fn record(e: lock::Locked) is
+    let name: string = lock::locked_name(e)
+    let gl: lock::Lock = lock::lock_read(lock::global_lock_path())
+    lock::lock_write(lock::global_lock_path(), lock::lock_set(gl, e))
+    let dest: string = lib_dir(name, lock::locked_id(e))
+    if lock::locked_output(e) != "bit" && dir_exists(dest) is
+        util::mkdir_p(dest + "/.bit")
+        lock::lock_write(marker_path(name, lock::locked_id(e)), lock::lock_set(lock::empty_lock(), e))
+    end
+end
+
+;; The copy bit would resolve for `name` knows who it is → put it back into the global lock.
+fn adopt(name: string) -> bool is
+    let m: string = current_dir(name) + "/.bit/installed.json"
+    if !file_exists(m) is return false end
+    let l: lock::Lock = lock::lock_read(m)
+    if lock::lock_len(l) == 0 is return false end
+    let e: lock::Locked = lock::lock_at(l, 0)
+    if lock::locked_name(e) != name || !dir_exists(lib_dir(name, lock::locked_id(e))) is return false end
+    let gl: lock::Lock = lock::lock_read(lock::global_lock_path())
+    lock::lock_write(lock::global_lock_path(), lock::lock_set(gl, e))
+    ui::note(name + ": found the installed copy " + ui::dim(lock::locked_id(e)) + " — not in bit.lock, adopted it (no download)")
+    return true
+end
+
 pub fn is_installed(name: string) -> bool is
     let l: lock::Lock = lock::lock_read(lock::global_lock_path())
     let e: lock::Locked = lock::lock_get(l, name)
-    if lock::locked_name(e) == "" is return false end
-    return dir_exists(lib_dir(name, lock::locked_id(e)))
+    if lock::locked_name(e) == "" is return adopt(name) end
+    if dir_exists(lib_dir(name, lock::locked_id(e))) is return true end
+    return false
 end
 
 ;; ── Options ──────────────────────────────────────────────────────────────────
@@ -176,7 +217,9 @@ fn build_installed(name: string, dir: string, lang: string, output: string, o: I
     end
     let built_dir: string = dir + "/.bit/build/" + build::profile_name(bo)
     let art_name: string = artifact_name(name, output)
-    util::run("cp -f " + util::sq(built_dir + "/" + art_name) + " " + util::sq(outdir + "/" + art_name) + " 2>/dev/null")
+    ;; an unchanged archive keeps its mtime: whoever links against it (stamps of dependent builds) sees "nothing new"
+    util::run("cmp -s " + util::sq(built_dir + "/" + art_name) + " " + util::sq(outdir + "/" + art_name) + " || cp -f " +
+              util::sq(built_dir + "/" + art_name) + " " + util::sq(outdir + "/" + art_name) + " 2>/dev/null")
     if file_exists(outdir + "/" + art_name) is
         util::run("ln -sfn " + util::sq(".bit/out/" + art_name) + " " + util::sq(dir + "/" + art_name))
         return outdir + "/" + art_name
@@ -196,12 +239,12 @@ fn lock_record_output(name: string, out: string) is
     let gl: lock::Lock = lock::lock_read(lock::global_lock_path())
     let e: lock::Locked = lock::lock_get(gl, name)
     if lock::locked_name(e) != "" is
-        lock::lock_write(lock::global_lock_path(), lock::lock_set(gl, lock::Locked {
+        record(lock::Locked {
             lk_name: lock::locked_name(e), lk_version: lock::locked_version(e), lk_commit: lock::locked_commit(e),
             lk_url: lock::locked_url(e), lk_checksum: lock::locked_checksum(e), lk_lang: lock::locked_lang(e),
             lk_output: out, lk_at: lock::locked_at(e), lk_range: lock::locked_range(e), lk_tag: lock::locked_tag(e),
             lk_source: lock::locked_source(e), lk_dir: lock::locked_dir(e)
-        }))
+        })
     end
 end
 
@@ -256,18 +299,12 @@ pub fn ensure_path_compiled(name: string, dir: string, release: bool, verbose: b
     let p: project::Project = project::load(dir)
     if project::entry_for(p, lang, "lib") == "" is return 0 end
     let out_choice: string = string_lower(util::or_default(hk::hk_get(h, "lib", "output", ""), "hlib"))
-    let want: string = dir + "/.bit/out/" + artifact_name(name, out_choice)
-    if file_exists(want) is
-        let newer: string = util::capture("find " + util::sq(dir) + " -type f -newer " + util::sq(want) +
-                                          " -not -path '*/.bit/*' -not -path '*/cache/*' -not -path '*/.git/*' 2>/dev/null | head -n 1")
-        if newer == "" is return 0 end
-    end
+    ;; whether it is current is decided by the build stamp inside build_project (sources, Bit.hk, compiler, its own dependencies)
     if !build::have_toolchain(lang) is
         ui::warn(name + " (" + project::lang_label(lang) + ") has no compiled " + artifact_name(name, out_choice) + " — the toolchain was not found")
         ui::note(build::missing_tool_hint(lang))
         return 1
     end
-    ui::line(ui::dim("compiling") + " " + ui::bold(name) + "  " + ui::dim(project::lang_label(lang) + " → " + artifact_name(name, out_choice) + "  (path dependency)"))
     let o: InstallOpts = iopts(false, true, out_choice, lang, "", release, verbose)
     if build_installed(name, dir, lang, out_choice, o) == "" is return 1 end
     return 0
@@ -631,7 +668,10 @@ pub fn install_lib(spec: string, rev_in: string, o: InstallOpts) -> int is
     util::mkdir_p(lib_root(name))
     let mut reused: bool = false
     if dir_exists(dest) is
-        if !o.io_force && checksum::dir_checksum(dest) == sum is
+        ;; the files as fetched are recorded in `.bit/pristine`: whatever was built next to them (target/, caches) does not
+        ;; make the copy "different" — recomputing the checksum of a polluted tree used to wipe the compiled library
+        let pristine: string = if file_exists(pristine_path(dest)) then string_trim(file_read(pristine_path(dest))) else ""
+        if !o.io_force && (if pristine != "" then pristine == sum else checksum::dir_checksum(dest) == sum) is
             reused = true
         else is
             bitpkg::close(dest)
@@ -666,6 +706,18 @@ pub fn install_lib(spec: string, rev_in: string, o: InstallOpts) -> int is
         util::run("ln -sfn " + util::sq(version) + " " + util::sq(current_dir(name)))
     end
 
+    ;; 5b. journal: from this moment the copy is known. A build that fails or a process that is killed
+    ;;     after this point never makes the next run download the library again.
+    util::mkdir_p(dest + "/.bit")
+    if !reused || !file_exists(pristine_path(dest)) is file_write(pristine_path(dest), sum + "\n") end
+    let prior: lock::Locked = lock::lock_get(lock::lock_read(lock::global_lock_path()), name)
+    let prior_out: string = if reused && lock::locked_name(prior) != "" && lock::locked_version(prior) == version then lock::locked_output(prior) else "source"
+    record(lock::Locked {
+        lk_name: name, lk_version: version, lk_commit: commit, lk_url: url,
+        lk_checksum: checksum::tag(sum), lk_lang: lang, lk_output: prior_out, lk_at: util::now_iso(),
+        lk_range: "", lk_tag: looks_like_tag(rev), lk_source: source, lk_dir: dir
+    })
+
     ;; 6. build
     let mut artifact: string = ""
     let mut out_used: string = "source"
@@ -680,12 +732,11 @@ pub fn install_lib(spec: string, rev_in: string, o: InstallOpts) -> int is
     end
 
     ;; 7. lock
-    let gl: lock::Lock = lock::lock_read(lock::global_lock_path())
-    lock::lock_write(lock::global_lock_path(), lock::lock_set(gl, lock::Locked {
+    record(lock::Locked {
         lk_name: name, lk_version: version, lk_commit: commit, lk_url: url,
         lk_checksum: checksum::tag(sum), lk_lang: lang, lk_output: out_used, lk_at: util::now_iso(),
         lk_range: "", lk_tag: looks_like_tag(rev), lk_source: source, lk_dir: dir
-    }))
+    })
 
     ui::ok(ui::bold(name) + " " + ui::dim("@ " + util::or_default(looks_like_tag(rev), util::short_hash(commit)) + "  " +
            project::lang_label(lang) + "  " + out_used + "  sha256:" + version))
