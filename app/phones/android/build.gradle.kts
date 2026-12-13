@@ -9,7 +9,7 @@ fun prop(name: String, env: String, default: String): String =
         ?: System.getenv(env)?.takeIf { it.isNotBlank() }
         ?: default
 
-val appVersionName = prop("versionName", "BIT_VERSION_NAME", "0.1.0")
+val appVersionName = prop("versionName", "BIT_VERSION_NAME", "0.5.0")
 val appVersionCode = prop("versionCode", "BIT_VERSION_CODE", "1").toIntOrNull() ?: 1
 
 val keystorePath: String? = System.getenv("BIT_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
