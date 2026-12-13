@@ -294,7 +294,7 @@ class BitRepository(private val context: Context, private val prefs: Prefs) {
     private companion object {
         const val KEY_INDEX = "index"
         val INDEX_URLS = listOf(
-            "https://raw.githubusercontent.com/HackerOS-Linux-System/bit/main/index/repository.json",
+            "https://raw.githubusercontent.com/HackerOS-Linux-System/bit.io/main/index/repository.json",
         )
         val MANIFESTS = listOf("Bit.hk", "bit.hk")
         val README_FILES = listOf("README.md", "Readme.md", "readme.md", "README.markdown", "README.MD", "README", "README.txt", "README.rst")
