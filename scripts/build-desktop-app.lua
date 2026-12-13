@@ -197,7 +197,7 @@ local function manifest_value(key)
 end
 
 local function version()
-  local name = env("BIT_VERSION_NAME") or manifest_value("version") or "0.1.0"
+  local name = env("BIT_VERSION_NAME") or manifest_value("version") or "0.5.0"
   return { name = name }
 end
 
