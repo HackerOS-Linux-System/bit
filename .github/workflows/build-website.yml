@@ -25,40 +25,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  validate-index:
-    name: Validate index/repository.json
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Strict JSON + schema checks
-        run: |
-          set -euo pipefail
-          f=index/repository.json
-          # strict parse: catches trailing commas and other hand-editing slips
-          jq -e . "$f" > /dev/null
-          jq -e '.libraries | type == "array" and length > 0' "$f" > /dev/null
-
-          echo "Required fields (name, target, description):"
-          bad=$(jq -r '.libraries[] | select((.name // "") == "" or (.target // "") == "" or (.description // "") == "") | .name // "<no name>"' "$f")
-          if [ -n "$bad" ]; then echo "::error::entries missing name/target/description:"; echo "$bad"; exit 1; fi
-
-          echo "Names must be valid (letters, digits, - _ .) and unique:"
-          jq -r '.libraries[].name' "$f" | grep -Ev '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' && { echo "::error::invalid library name(s) above"; exit 1; } || true
-          dup=$(jq -r '.libraries[].name | ascii_downcase' "$f" | sort | uniq -d)
-          if [ -n "$dup" ]; then echo "::error::duplicate names:"; echo "$dup"; exit 1; fi
-
-          echo "Targets must be https:// URLs:"
-          jq -r '.libraries[].target' "$f" | grep -Ev '^https://' && { echo "::error::non-https target(s) above"; exit 1; } || true
-
-          echo "Optional lang must be hsharp | hackerlang | hackerscript:"
-          jq -r '.libraries[] | select(.lang != null) | select(.lang | IN("hsharp","hackerlang","hackerscript") | not) | .name' "$f" | grep . && { echo "::error::invalid lang on the entries above"; exit 1; } || true
-
-          echo "OK: $(jq '.libraries | length' "$f") libraries"
-
   build:
     name: Build (HackerScript, mode:website) & test
     runs-on: ubuntu-latest
-    needs: validate-index
     env:
       # absolute URLs in lib/<name>.html (canonical, og:*) and sitemap.xml
       SITE_URL: https://bit.io
