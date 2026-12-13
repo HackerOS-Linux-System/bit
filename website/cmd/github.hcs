@@ -95,6 +95,10 @@ async fun fetch_rate_limit() -> RateResult [
     if is_null(core) [
         end RateResult(true, res.status, false, 0, 0)
     ]
-    last_rate = js_set(js_set(js_set(js_new_obj(), "remaining", js_num(core, "remaining")), "limit", js_num(core, "limit")), "reset", js_num(core, "reset") * 1000)
+    let rate = js_new_obj()
+    js_set(rate, "remaining", js_num(core, "remaining"))
+    js_set(rate, "limit", js_num(core, "limit"))
+    js_set(rate, "reset", js_num(core, "reset") * 1000)
+    last_rate = rate
     end RateResult(true, res.status, true, js_num(core, "remaining"), js_num(core, "limit"))
 ]
