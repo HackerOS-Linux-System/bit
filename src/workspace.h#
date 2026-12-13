@@ -8,6 +8,9 @@ mod external
 mod flags
 mod pipeline
 mod sysdeps
+mod workflow
+mod features
+mod net
 
 ;; ── Workspaces ───────────────────────────────────────────────────────────────
 ;;
@@ -257,6 +260,156 @@ fn root_has_sources(p: project::Project) -> bool is
     return false
 end
 
+;; ── bit 0.5: watch roots and parallel builds (daemon) ─────────────────────────
+
+;; Every directory whose change can change a build of this project / workspace: the root (members live inside it)
+;; and the `path` dependencies of the root and of every member (they may live anywhere).
+pub fn watch_roots(p: project::Project) -> string is
+    let mut out: [string] = [project::root_of(p)]
+    let root_m: Member = Member { mb_path: ".", mb_dir: project::root_of(p), mb_name: project::name_of(p), mb_kind: "bit", mb_lang: "" }
+    let mut all: [string] = path_deps_of(root_m)
+    let ms: [Member] = list(p)
+    let mut i: int = 0
+    while i < array_len(ms) is
+        let more: [string] = path_deps_of(ms[i])
+        let mut k: int = 0
+        while k < array_len(more) is
+            all = array_push(all, more[k])
+            k += 1
+        end
+        i += 1
+    end
+    i = 0
+    while i < array_len(all) is
+        if all[i] != "" && !util::array_has(out, all[i]) is out = array_push(out, all[i]) end
+        i += 1
+    end
+    return util::join(out, "\n")
+end
+
+;; Depth in the dependency graph: 0 = depends on no other member. `ms` is already in build order.
+fn levels_of(ms: [Member]) -> [int] is
+    let mut dirs: [string] = []
+    let mut i: int = 0
+    while i < array_len(ms) is
+        dirs = array_push(dirs, real(ms[i].mb_dir))
+        i += 1
+    end
+    let mut lv: [int] = []
+    i = 0
+    while i < array_len(ms) is
+        let deps: [string] = path_deps_of(ms[i])
+        let mut level: int = 0
+        let mut k: int = 0
+        while k < array_len(deps) is
+            let mut j: int = 0
+            while j < i is
+                if dirs[j] == deps[k] && lv[j] + 1 > level is level = lv[j] + 1 end
+                j += 1
+            end
+            k += 1
+        end
+        lv = array_push(lv, level)
+        i += 1
+    end
+    return lv
+end
+
+fn spawn_member(p: project::Project, m: Member, o: build::BuildOpts, use_lock: bool, log: string, rcf: string) is
+    util::run("rm -f " + util::sq(log) + " " + util::sq(rcf))
+    let cmd: string = "cd " + util::sq(project::root_of(p)) + " && BIT_DEPS_READY=1 " + util::sq(util::self_exe()) + " build -p " + util::sq(m.mb_path) +
+                      build::cli_flags(o, use_lock)
+    util::run("{ ( " + cmd + " ) > " + util::sq(log) + " 2>&1 ; echo $? > " + util::sq(rcf) + " ; } >/dev/null 2>&1 &")
+end
+
+;; Builds independent members at the same time (`--daemon`): dependencies of every member are installed first, one
+;; member after another (they share Bit.lock and the library store), then the members are compiled in waves of the
+;; dependency graph, at most --jobs of a wave at once. Output is printed in member order.
+fn build_parallel(p: project::Project, ms: [Member], o: build::BuildOpts, use_lock: bool, t0: int) -> int is
+    let jobs: int = net::jobs()
+    let mut i: int = 0
+    while i < array_len(ms) is
+        if ms[i].mb_kind == "bit" is
+            let mp: project::Project = member_project(p, ms[i])
+            if features::activate(mp, flags::features_for(mp, true), flags::no_default(), flags::all_features(), build::opts_verbose(o)) != 0 is return 1 end
+            ui::blank()
+            ui::line(ui::cyan("▸") + " " + ui::bold(ms[i].mb_name) + "  " + ui::dim("dependencies"))
+            if workflow::ensure_deps(mp, build::opts_verbose(o), build::opts_release(o), use_lock, false) != 0 is
+                ui::fail("some dependencies of '" + ms[i].mb_name + "' could not be installed")
+                return 1
+            end
+        end
+        i += 1
+    end
+
+    let lv: [int] = levels_of(ms)
+    let mut top: int = 0
+    i = 0
+    while i < array_len(lv) is
+        if lv[i] > top is top = lv[i] end
+        i += 1
+    end
+    util::mkdir_p(util::tmp_dir())
+    let tag: string = util::tmp_dir() + "/par-" + to_string(proc_id())
+    let mut level: int = 0
+    while level <= top is
+        let mut idx: [int] = []
+        i = 0
+        while i < array_len(ms) is
+            if lv[i] == level is idx = array_push(idx, i) end
+            i += 1
+        end
+        if array_len(idx) > 0 is
+            ui::blank()
+            ui::line(ui::dim("wave " + to_string(level + 1) + ": " + to_string(array_len(idx)) + " member(s)" + (if array_len(idx) > 1 then " at once" else "")))
+        end
+        let mut c: int = 0
+        while c < array_len(idx) is
+            let mut chunk: [int] = []
+            let mut k: int = c
+            while k < array_len(idx) && k < c + jobs is
+                chunk = array_push(chunk, idx[k])
+                k += 1
+            end
+            let mut q: int = 0
+            while q < array_len(chunk) is
+                let m: Member = ms[chunk[q]]
+                if m.mb_kind == "bit" is spawn_member(p, m, o, use_lock, tag + "-" + to_string(chunk[q]) + ".log", tag + "-" + to_string(chunk[q]) + ".rc") end
+                q += 1
+            end
+            let mut failed_at: string = ""
+            q = 0
+            while q < array_len(chunk) is
+                let m: Member = ms[chunk[q]]
+                let base: string = tag + "-" + to_string(chunk[q])
+                ui::blank()
+                ui::line(ui::cyan("▸") + " " + ui::bold(m.mb_name) + "  " + ui::dim(kind_label(m) + "  " + m.mb_path))
+                let mut rc: int = 0
+                if m.mb_kind == "bit" is
+                    while !file_exists(base + ".rc") is sleep_ms(80) end
+                    ;; through our own stdout (not `cat`): bit's buffered lines and a child's bytes must not swap places in a log file
+                    let text: string = file_read(base + ".log")
+                    if string_ends_with(text, "\n") is write(string_slice(text, 0, string_len(text) - 1)) else is write(text) end
+                    rc = str_to_int(string_trim(file_read(base + ".rc")))
+                    util::run("rm -f " + util::sq(base + ".log") + " " + util::sq(base + ".rc"))
+                else is
+                    rc = build_member(p, m, o, use_lock)
+                end
+                if rc != 0 && failed_at == "" is failed_at = m.mb_name end
+                q += 1
+            end
+            if failed_at != "" is
+                ui::blank()
+                ui::fail("workspace build stopped at '" + failed_at + "'")
+                return 1
+            end
+            c += jobs
+        end
+        level += 1
+    end
+    return 0
+end
+
 ;; Builds the members (all, or `only`), dependencies first. Stops at the first failure.
 pub fn build_all(p: project::Project, o: build::BuildOpts, use_lock: bool, only: string) -> int is
     let ms: [Member] = selected(ordered(list(p)), only)
@@ -267,12 +420,21 @@ pub fn build_all(p: project::Project, o: build::BuildOpts, use_lock: bool, only:
     end
     warn_stale_locks(ms, p)
     ui::blank()
-    ui::line(ui::bold("workspace") + " " + ui::bold(project::name_of(p)) + "  " + ui::dim(to_string(array_len(ms)) + " member(s), mode " + project::ws_mode(p)))
+    let par: bool = flags::parallel() && array_len(ms) > 1
+    ;; (a member that a parallel build runs on its own stays quiet about the workspace around it)
+    if !flags::deps_ready() is
+        ui::line(ui::bold("workspace") + " " + ui::bold(project::name_of(p)) + "  " + ui::dim(to_string(array_len(ms)) + " member(s), mode " + project::ws_mode(p) +
+                 (if par then ", parallel (daemon)" else "")))
+    end
     let t0: int = time_ms()
+    env_set("BIT_N_BUILT", "0")
+    env_set("BIT_N_FRESH", "0")
     let mut i: int = 0
+    if par && build_parallel(p, ms, o, use_lock, t0) != 0 is return 1 end
+    if par is i = array_len(ms) end
     while i < array_len(ms) is
         ui::blank()
-        ui::line(ui::cyan("▸") + " " + ui::bold(ms[i].mb_name) + "  " + ui::dim(kind_label(ms[i]) + "  " + ms[i].mb_path))
+        if !flags::deps_ready() is ui::line(ui::cyan("▸") + " " + ui::bold(ms[i].mb_name) + "  " + ui::dim(kind_label(ms[i]) + "  " + ms[i].mb_path)) end
         if build_member(p, ms[i], o, use_lock) != 0 is
             ui::blank()
             ui::fail("workspace build stopped at '" + ms[i].mb_name + "' (" + to_string(i) + " of " + to_string(array_len(ms)) + " member(s) built)")
@@ -286,7 +448,11 @@ pub fn build_all(p: project::Project, o: build::BuildOpts, use_lock: bool, only:
         if pipeline::build_one(p, o, use_lock, false) != 0 is return 1 end
     end
     ui::blank()
-    ui::ok("workspace built  " + ui::dim(util::elapsed_str(time_ms() - t0)))
+    let nb: int = util::env_count("BIT_N_BUILT")
+    let nf: int = util::env_count("BIT_N_FRESH")
+    if flags::deps_ready() is return 0 end
+    ui::ok("workspace built  " + ui::dim(util::elapsed_str(time_ms() - t0) +
+           (if par then "" else "  (" + to_string(nb) + " built, " + to_string(nf) + " up to date)")))
     ui::blank()
     return 0
 end
