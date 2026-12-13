@@ -2,6 +2,9 @@ extern static [c] is
     fn system(cmd: string) -> int
 end
 
+;; bit's own version (cli::version() reports the same string; stamps and the daemon protocol embed it).
+pub fn bit_version() -> string is return "0.5.0" end
+
 ;; ── Shell ────────────────────────────────────────────────────────────────────
 
 pub fn run(cmd: string) -> int is
@@ -254,4 +257,64 @@ pub fn words(s: string) -> [string] is
         i += 1
     end
     return out
+end
+
+;; ── v0.5 helpers: hashing, stat stamps, self path ────────────────────────────
+
+;; sha256 (hex) of a text.
+pub fn sha_of(text: string) -> string is
+    let sha: string = if tool_exists("sha256sum") then "sha256sum" else "shasum -a 256"
+    return capture("printf '%s' " + sq(text) + " | " + sha + " | cut -d' ' -f1")
+end
+
+;; "size:mtime" of a file (empty when it does not exist). Used to notice that an output was replaced or deleted.
+pub fn stat_of(path: string) -> string is
+    return capture("stat -c '%s:%Y' " + sq(path) + " 2>/dev/null")
+end
+
+;; Writes `text` to `path` only when the content differs (keeps mtimes — and with them stamps and the daemon's
+;; change detection — quiet when nothing really changed).
+pub fn write_if_changed(path: string, text: string) is
+    if file_exists(path) && file_read(path) == text is return end
+    mkdir_p(dirname(path))
+    let tmp: string = path + ".tmp"
+    file_write(tmp, text)
+    system("mv -f " + sq(tmp) + " " + sq(path))
+end
+
+;; Absolute path of the running bit: argv[0] as given, resolved through PATH when it has no slash.
+pub fn resolve_self(arg0: string) -> string is
+    if arg0 == "" is return "bit" end
+    if string_contains(arg0, "/") is
+        let r: string = capture("realpath " + sq(arg0) + " 2>/dev/null")
+        if r != "" is return r end
+        return arg0
+    end
+    let w: string = capture("command -v " + sq(arg0) + " 2>/dev/null")
+    if w != "" is return w end
+    return arg0
+end
+
+;; Path of this bit binary (set once by main).
+pub fn self_exe() -> string is
+    let e: string = env_get("BIT_SELF")
+    if e != "" is return e end
+    return "bit"
+end
+
+pub fn env_on(name: string) -> bool is
+    let v: string = string_lower(env_get(name))
+    return v == "1" || v == "true" || v == "yes" || v == "on"
+end
+
+pub fn env_count(name: string) -> int is
+    let v: string = env_get(name)
+    if v == "" is return 0 end
+    let n: int = str_to_int(v)
+    if n < 0 is return 0 end
+    return n
+end
+
+pub fn bump(name: string) is
+    env_set(name, to_string(env_count(name) + 1))
 end
