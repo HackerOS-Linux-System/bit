@@ -1,6 +1,5 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -56,17 +55,11 @@ const FILES = {
   "examples/hello.h#": 'using "2026"\nfn main() is print("hi") end\n',
   "main.c": "int main(){return 0;}\n",
 };
-const sha = (s) => createHash("sha256").update(s).digest("hex");
-const CHECKSUM = "sha256:" + sha(Object.keys(FILES).map((p) => "./" + p).sort().map((n) => `${sha(FILES[n.slice(2)])}  ${n}\n`).join(""));
 const TREE = { tree: Object.entries(FILES).map(([path, c]) => ({ path, type: "blob", size: Buffer.byteLength(c), mode: "100644" })), truncated: false };
-const REL = [
-  { tag_name: "v1.2.0", name: "Big release", published_at: "2026-09-01T10:00:00Z", prerelease: false, draft: false, html_url: "https://github.com/bit-io/mold/releases/tag/v1.2.0", body: "Notes **here**", assets: [{ name: "mold.bit", size: 2048, download_count: 3, browser_download_url: "https://github.com/bit-io/mold/releases/download/v1.2.0/mold.bit" }] },
-  { tag_name: "v1.1.0", name: "", published_at: "2026-08-01T10:00:00Z", prerelease: false, draft: false, html_url: "https://github.com/bit-io/mold/releases/tag/v1.1.0", body: "", assets: [] },
-];
 const INDEX = {
   updated_at: "2026-11-01",
   libraries: [
-    { name: "mold", target: "https://github.com/bit-io/mold", description: "A thing", tags: ["tui", "cli"], lang: "hsharp", author: "A", rev: "v1.2.0", checksum: CHECKSUM },
+    { name: "mold", target: "https://github.com/bit-io/mold", description: "A thing", tags: ["tui", "cli"], lang: "hsharp", author: "A" },
     { name: "tui", target: "https://github.com/bit-io/tui", description: "Terminal UI", tags: ["tui"], lang: "hackerscript" },
     ...["a", "b", "c", "d", "e"].map((n) => ({ name: "lib-" + n, target: "https://github.com/bit-io/" + n, description: "x " + n, tags: [], lang: "hackerlang" })),
   ],
@@ -88,8 +81,6 @@ function fakeFetch(url, init = {}) {
     seen.api.push(h.Authorization ?? null);
     if (u.includes("/rate_limit")) return Promise.resolve(res(200, { resources: { core: { remaining: 4990, limit: 5000, reset: 1999999999 } } }, rl));
     if (u.includes("/git/trees/")) return Promise.resolve(res(200, TREE, rl));
-    if (u.includes("/releases")) return Promise.resolve(res(200, REL, rl));
-    if (u.includes("/commits/")) return Promise.resolve(res(200, { sha: "a".repeat(40), commit: { message: "Release 1.2.0\n\nbody", committer: { date: "2026-09-01T10:00:00Z" } } }, rl));
     if (u.endsWith("/repos/bit-io/mold")) return Promise.resolve(res(200, { stargazers_count: 1234, forks_count: 56, open_issues_count: 7, license: { spdx_id: "MIT" }, pushed_at: new Date().toISOString(), default_branch: "main", topics: ["tui"], homepage: "" }, rl));
     return Promise.resolve(res(404, {}, rl));
   }
@@ -151,6 +142,21 @@ test("static output: every page loads its own script; 404/offline/sw exist", () 
   for (const f of ["404.html", "offline.html", "sw.js", "repository.json", "robots.txt", "sitemap.xml"]) assert.ok(existsSync(join(dist, f)), f);
 });
 
+test("prerendered pages: content and metadata are already in the static HTML (robots, no-JS)", () => {
+  const read = (f) => readFileSync(join(dist, f), "utf8");
+  const index = read("index.html");
+  assert.match(index, /<html lang="en">/);
+  assert.match(index, /one index for every HackerOS language/);
+  assert.match(index, /<meta property="og:title" content="bit\.io — the library index/);
+  assert.match(index, /<meta name="description" content="The open library index/);
+  assert.match(index, /<link rel="icon" type="image\/png" href="images\/icon\.png">/);
+  assert.match(read("about.html"), /Quick start[\s\S]*bit init myapp/);
+  assert.match(read("settings.html"), /GitHub token/);
+  assert.match(read("404.html"), /<meta name="robots" content="noindex">/);
+  assert.match(read("404.html"), /This page is not in the index/);
+  assert.doesNotMatch(read("lib.html"), /data-hks-ssr/, "lib depends on ?name=, so it is not prerendered");
+});
+
 test("404 and offline pages render from their inlined script (no extra files needed)", async () => {
   for (const [file, heading, action] of [["404.html", "404", /Back to bit\.io/], ["offline.html", "No internet connection", /Go to the index/]]) {
     const html = readFileSync(join(dist, file), "utf8");
@@ -210,7 +216,7 @@ test("about and settings render the shell", async () => {
   assert.deepEqual([...a.errors, ...s.errors], []);
 });
 
-test("library page: README, stats, pin, checksum, API, source, versions", async () => {
+test("library page: README, stats, compatibility, API, source", async () => {
   seen.api.length = 0; seen.raw.length = 0;
   const token = "ghp_" + "b".repeat(36);
   const { w, d, errors } = open("lib", "?name=mold", { token });
@@ -227,12 +233,9 @@ test("library page: README, stats, pin, checksum, API, source, versions", async 
   await until(() => q(d, ".stats-row"), "stats");
   assert.match(q(d, ".stats-row").textContent, /1\.2k/);
   assert.match(q(d, ".stats-row").textContent, /56/);
-  await until(() => /Resolves/.test(d.body.textContent), "pinned rev resolves");
   await until(() => /not in index/.test(d.body.textContent), "ghost dependency flagged");
   assert.match(q(d, ".notes").textContent, /Needs the H# toolchain 0\.9/);
   await until(() => q(d, ".side-card .deps a[href*='name=tui']") && /Used by/.test(d.body.textContent), "used by tui", 15000);
-  click(w, qa(d, "button").find((b) => b.textContent === "Verify checksum"));
-  await until(() => /Matches/.test(d.body.textContent), "checksum matches", 15000);
   await until(() => qa(d, ".example").length === 1, "examples");
 
   await goTab(w, "api");
@@ -250,13 +253,6 @@ test("library page: README, stats, pin, checksum, API, source, versions", async 
   const first = q(d, ".src-result-line");
   w.location.hash = first.getAttribute("href"); w.dispatchEvent(new w.HashChangeEvent("hashchange"));
   await until(() => qa(d, ".src-line.is-hl").length === 1, "line highlighted");
-
-  await goTab(w, "versions");
-  await until(() => qa(d, ".ver").length === 2, "2 versions");
-  assert.equal(qa(d, "a").filter((a) => /Compare with v1\.1\.0/.test(a.textContent)).length, 1);
-  const sum = q(d, ".ver-diff summary"); sum.parentElement.open = true; sum.parentElement.dispatchEvent(new w.Event("toggle"));
-  await until(() => q(d, ".diff"), "diff");
-  assert.ok(qa(d, ".diff-add").length > 0);
 
   assert.ok(seen.api.length > 0 && seen.api.every((a) => a === "Bearer " + token), "token only sent to api.github.com");
   assert.ok(seen.raw.every((a) => a === null), "token never sent to raw.githubusercontent.com");
