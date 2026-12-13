@@ -1,4 +1,15 @@
 use <mode:website>
+use <site:lang=en>
+
+head {
+<meta name="description" content="The open library index for H#, Hacker Lang and HackerScript: one package manager, statically linked libraries.">
+<meta name="theme-color" content="#ec4899">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bit.io">
+<meta property="og:title" content="bit.io — the library index for H#, Hacker Lang and HackerScript">
+<meta property="og:description" content="The open library index for H#, Hacker Lang and HackerScript: one package manager, statically linked libraries.">
+<link rel="icon" type="image/png" href="images/icon.png">
+}
 !! Strona glowna bit.io: wyszukiwarka i lista bibliotek z indeksu.
 include <jsutil>
 include <platform>
@@ -125,7 +136,10 @@ fun lib_card(e) [
         foot.push(ha("a", ["class", "ext", "href", safe_url(e.target), "rel", "noopener", "target", "_blank"], ["source ↗"]))
     ]
     end h("article", "card", [
-        h("header", "card-head", [h("h3", "", [link("lib.html?name=" + enc(e.name), "", [e.name])]), lang_badge(e.lang)]),
+        h("header", "card-head", [
+            h("h3", "", [link("lib.html?name=" + enc(e.name), "", [e.name])]),
+            lang_badge(e.lang)
+        ]),
         h("p", "card-desc", [desc]),
         h("div", "tags", tags),
         h("footer", "card-foot", foot)
@@ -236,7 +250,9 @@ fun on_slash_key(e) [
 ]
 
 fun on_home_online() [
-    load_home()
+    if has_fetch() [
+        load_home()
+    ]
 ]
 
 fun stat_item(id: Str, value: Str, label: Str) [
@@ -248,21 +264,53 @@ fun hero() [
     install.append(copy_button("bit install <name>", "Copy"))
     end h("section", "hero", [h("div", "wrap", [
         h("h1", "", [h("span", "grad", ["bit.io"]), ha("br", [], []), "one index for every HackerOS language"]),
-        h("p", "", ["Libraries for ", h("b", "", ["H#"]), ", ", h("b", "", ["Hacker Lang"]), " and ", h("b", "", ["HackerScript"]), ". One tool — ", h("code", "", ["bit"]), " — installs them checksummed, links them statically and builds your project from a single ", h("code", "", ["Bit.hk"]), "."]),
+        h("p", "", [
+            "Libraries for ",
+            h("b", "", ["H#"]),
+            ", ",
+            h("b", "", ["Hacker Lang"]),
+            " and ",
+            h("b", "", ["HackerScript"]),
+            ". One tool — ",
+            h("code", "", ["bit"]),
+            " — installs them checksummed, links them statically and builds your project from a single ",
+            h("code", "", ["Bit.hk"]),
+            "."
+        ]),
         install,
-        h("div", "stats", [stat_item("stat-libs", "–", "libraries"), stat_item("stat-langs", "3", "languages"), stat_item("stat-updated", "–", "index updated")])
+        h("div", "stats", [
+            stat_item("stat-libs", "–", "libraries"),
+            stat_item("stat-langs", "3", "languages"),
+            stat_item("stat-updated", "–", "index updated")
+        ])
     ])])
 ]
 
 fun main() [
-    head_setup("bit.io — the library index for H#, Hacker Lang and HackerScript", "bit.io is the open library index for H#, Hacker Lang and HackerScript. One package manager, statically linked libraries.")
+    page_title("bit.io — the library index for H#, Hacker Lang and HackerScript")
     let main_el = page_shell("libraries", "", true)
-    hm_search = ha("input", ["id", "search", "class", "search", "type", "search", "placeholder", "Search libraries, tags, authors…   (press / to focus)", "aria-label", "Search libraries", "autocomplete", "off"], [])
+    hm_search = ha("input", [
+        "id",
+        "search",
+        "class",
+        "search",
+        "type",
+        "search",
+        "placeholder",
+        "Search libraries, tags, authors…   (press / to focus)",
+        "aria-label",
+        "Search libraries",
+        "autocomplete",
+        "off"
+    ], [])
     hm_filters = ha("div", ["class", "chips", "id", "lang-filters", "role", "group", "aria-label", "Filter by language"], [])
     hm_tagbox = ha("div", ["class", "chips", "id", "tag-filter"], [])
     hm_count = ha("div", ["class", "count", "id", "count", "aria-live", "polite"], ["Loading…"])
     hm_grid = ha("div", ["class", "grid", "id", "grid", "aria-live", "polite"], [])
-    dom_add(main_el, [hero(), h("div", "wrap", [h("div", "controls", [hm_search, hm_filters, hm_tagbox, hm_count]), hm_grid])])
+    dom_add(main_el, [
+        hero(),
+        h("div", "wrap", [h("div", "controls", [hm_search, hm_filters, hm_tagbox, hm_count]), hm_grid])
+    ])
     hm_stat_libs = by_id("stat-libs")
     hm_stat_langs = by_id("stat-langs")
     hm_stat_updated = by_id("stat-updated")
@@ -272,5 +320,7 @@ fun main() [
     hm_search.addEventListener("input", on_search_input)
     document.addEventListener("keydown", on_slash_key)
     on_online(on_home_online)
-    load_home()
+    if has_fetch() [
+        load_home()
+    ]
 ]
