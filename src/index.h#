@@ -43,7 +43,7 @@ pub fn ix_len(ix: Index)          -> int      is return ix.ix_count end
 pub fn ix_at(ix: Index, i: int)   -> LibEntry is return ix.ix_items[i] end
 
 pub fn default_index_url() -> string is
-    return "https://raw.githubusercontent.com/HackerOS-Linux-System/bit/main/index/repository.json"
+    return "https://raw.githubusercontent.com/HackerOS-Linux-System/bit.io/main/index/repository.json"
 end
 
 pub fn index_url() -> string is
