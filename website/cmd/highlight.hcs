@@ -64,8 +64,14 @@ fun cmt_nf(start: Str, kind: Str, nf: Str) -> CommentRule [
     end CommentRule(start, "", false, kind, nf)
 ]
 
+const DEFAULT_OPS = "->|=>|::|&&|\\|\\||==|!=|<=|>=|[+\\-*/%<>=!&|^~?]"
+
 fun default_cfg() -> CodeCfg [
-    end CodeCfg([], "\"'", false, false, "\\\\[^\\n]", js_new_obj(), word_set("true false null nil None True False undefined"), js_new_obj(), false, word_set("fn func function def"), word_set("struct enum class trait interface type"), [], false, "->|=>|::|&&|\\|\\||==|!=|<=|>=|[+\\-*/%<>=!&|^~?]", RE_NUM, "")
+    let consts = word_set("true false null nil None True False undefined")
+    let fn_words = word_set("fn func function def")
+    let type_words = word_set("struct enum class trait interface type")
+    let escape = "\\\\[^\\n]"
+    end CodeCfg([], "\"'", false, false, escape, js_new_obj(), consts, js_new_obj(), false, fn_words, type_words, [], false, DEFAULT_OPS, RE_NUM, "")
 ]
 
 !! Wywolanie hook-a HackerScript: zwraca nowy indeks albo -1.
@@ -282,7 +288,11 @@ fun cfg_hsharp() -> CodeCfg [
     c.comments = [cmt_nf("///", "doc", "/"), cmt(";;", "com"), cmt_to("//", "\\\\", "com"), cmt_nf("#", "com", "[")]
     c.char_literal = true
     c.escape = "\\\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|u\\{[0-9a-fA-F]+\\}|[^\\n])"
-    c.kw = word_set("if is then else elsif end match while for in loop do break continue return unsafe async await fn let mut struct enum trait impl pub extern mod use from as new self type arena manual using write const")
+    c.kw = word_set(cat([
+        "if is then else elsif end match while for in loop do break continue return unsafe async await fn ",
+        "let mut struct enum trait impl pub extern mod use from as new self type arena manual using write ",
+        "const"
+    ]))
     c.consts = word_set("true false nil")
     c.types = word_set("int uint i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 bool string bytes void any")
     c.capitals = true
@@ -298,7 +308,10 @@ fun cfg_hackerscript() -> CodeCfg [
     let c = default_cfg()
     c.comments = [cmt("!!!", "doc"), cmt("!!", "com"), cmt_to("!>", "<!", "com")]
     c.escape = "\\\\[ntr\\\\\"'0e]"
-    c.kw = word_set("fun let const if else elif while for in return end get import using direct manual struct enum match break continue gc pub self and or not as impl include native region use async await spawn style")
+    c.kw = word_set(cat([
+        "fun let const if else elif while for in return end get import using direct manual struct enum match ",
+        "break continue gc pub self and or not as impl include native region use async await spawn style"
+    ]))
     c.consts = word_set("true false null")
     c.types = word_set("Int Float Str Bool List Dict Option Result Self Some None Ok Err")
     c.capitals = true
@@ -311,8 +324,17 @@ fun cfg_hackerscript() -> CodeCfg [
     end c
 ]
 
-const C_LIKE_WORDS = "if else for while do switch case break continue return fn func function let var const mut static struct enum union impl trait type interface class new delete import export from use using mod pub public private protected extends implements package namespace async await yield try catch finally throw throws match in as is not and or void int float double bool char string self this super extern unsafe where loop default"
-const SCRIPT_WORDS = "if elif else fi then for while do done case esac in function return break continue local export source import set let end begin until unless and or not def class"
+let C_LIKE_WORDS = cat([
+    "if else for while do switch case break continue return fn func function let var const mut static ",
+    "struct enum union impl trait type interface class new delete import export from use using mod pub ",
+    "public private protected extends implements package namespace async await yield try catch finally ",
+    "throw throws match in as is not and or void int float double bool char string self this super ",
+    "extern unsafe where loop default"
+])
+let SCRIPT_WORDS = cat([
+    "if elif else fi then for while do done case esac in function return break continue local export ",
+    "source import set let end begin until unless and or not def class"
+])
 
 fun cfg_family(fam: Str) [
     let c = default_cfg()
@@ -937,8 +959,18 @@ fun lex_hk(text: Str) -> List<Token> [
 ]
 
 !! ---- publiczne API ----
-const BY_EXT_SPEC = "h#=hsharp;h#i=hsharp;hcs=hackerscript;hl=hackerlang;hk=hk;js=c;jsx=c;ts=c;tsx=c;mjs=c;cjs=c;c=c;h=c;cpp=c;cc=c;hpp=c;rs=c;go=c;java=c;cs=c;swift=c;kt=c;kts=c;scala=c;zig=c;dart=c;php=c;css=c;json=c;py=hash;rb=hash;sh=hash;bash=hash;zsh=hash;yml=hash;yaml=hash;toml=hash;pl=hash;r=hash;cmake=hash;mk=hash;cfg=hash;ini=hash;gitignore=hash;lua=lua;sql=sql;html=html;htm=html;xml=html;svg=html"
-const LANG_ALIAS_SPEC = "hsharp=h#;h-sharp=h#;h#=h#;h#i=h#i;hsh=h#;hackerlang=hl;hacker-lang=hl;hacker_lang=hl;hacker lang=hl;hl=hl;hackerscript=hcs;hacker-script=hcs;hacker_script=hcs;hacker script=hcs;hs=hcs;hcs=hcs;hk=hk;bit=hk;shell=sh;console=sh;zsh=sh;bash=sh;javascript=js;typescript=ts;python=py;rust=rs;yaml=yml;markdown=md"
+let BY_EXT_SPEC = cat([
+    "h#=hsharp;h#i=hsharp;hcs=hackerscript;hl=hackerlang;hk=hk;js=c;jsx=c;ts=c;tsx=c;mjs=c;cjs=c;c=c;h=c;",
+    "cpp=c;cc=c;hpp=c;rs=c;go=c;java=c;cs=c;swift=c;kt=c;kts=c;scala=c;zig=c;dart=c;php=c;css=c;json=c;",
+    "py=hash;rb=hash;sh=hash;bash=hash;zsh=hash;yml=hash;yaml=hash;toml=hash;pl=hash;r=hash;cmake=hash;",
+    "mk=hash;cfg=hash;ini=hash;gitignore=hash;lua=lua;sql=sql;html=html;htm=html;xml=html;svg=html"
+])
+let LANG_ALIAS_SPEC = cat([
+    "hsharp=h#;h-sharp=h#;h#=h#;h#i=h#i;hsh=h#;hackerlang=hl;hacker-lang=hl;hacker_lang=hl;hacker ",
+    "lang=hl;hl=hl;hackerscript=hcs;hacker-script=hcs;hacker_script=hcs;hacker script=hcs;hs=hcs;hcs=hcs;",
+    "hk=hk;bit=hk;shell=sh;console=sh;zsh=sh;bash=sh;javascript=js;typescript=ts;python=py;rust=rs;",
+    "yaml=yml;markdown=md"
+])
 let by_ext = kv_table(BY_EXT_SPEC)
 let lang_alias = kv_table(LANG_ALIAS_SPEC)
 
