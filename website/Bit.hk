@@ -1,6 +1,6 @@
 [package]
 -> name        => bit-io-website
--> version     => 0.4.0
+-> version     => 0.5.0
 -> description => bit.io — the library index (HackerScript, mode:website)
 -> lang        => HackerScript
 
