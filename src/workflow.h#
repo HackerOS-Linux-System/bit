@@ -12,6 +12,8 @@ mod installer
 mod registry
 mod bitpkg
 mod hlibcmd
+mod incr
+mod flags
 
 fn project_lock_path(p: project::Project) -> string is
     return project::lock_path(p)
@@ -131,7 +133,7 @@ fn ensure_registry(p: project::Project, d: project::Dep, pl: lock::Lock, use_loc
     ui::ok(dname + "  " + ui::dim(kind + " " + version + (if project::dep_package(d) != dname then "  (" + project::dep_package(d) + ")" else "")))
     return Outcome { oc_ok: true, oc_lock: true, oc_entry: lock::Locked {
         lk_name: dname, lk_version: version, lk_commit: "", lk_url: registry::registry_url(kind),
-        lk_checksum: sum, lk_lang: "", lk_output: "source", lk_at: util::now_iso(),
+        lk_checksum: sum, lk_lang: "", lk_output: "source", lk_at: (if lock::locked_version(locked) == version && lock::locked_at(locked) != "" then lock::locked_at(locked) else util::now_iso()),
         lk_range: project::dep_range(d), lk_tag: "", lk_source: kind, lk_dir: ""
     } }
 end
@@ -281,6 +283,25 @@ fn ensure_one(p: project::Project, d: project::Dep, pk: Pick, pl: lock::Lock, us
     } }
 end
 
+;; Everything that decides WHAT would be installed: the dependency declarations, the project's lock entries for them,
+;; and the settings that change where / how they are fetched. (What IS installed is `incr::deps_state`.)
+fn deps_spec(p: project::Project, deps: [project::Dep], release: bool, use_lock: bool) -> string is
+    let pl: lock::Lock = lock::lock_read(project_lock_path(p))
+    let mut t: string = "release=" + (if release then "1" else "0") + " lock=" + (if use_lock then "1" else "0") +
+                        " prebuilt=" + bitpkg::mode(p) + " home=" + util::libs_dir() + " ffi=" + (if flags::ffi() then "1" else "0") + "\n"
+    let mut i: int = 0
+    while i < array_len(deps) is
+        let d: project::Dep = deps[i]
+        let e: lock::Locked = lock::lock_get(pl, project::dep_name(d))
+        t = t + project::dep_name(d) + "|" + project::dep_kind(d) + "|" + project::dep_arg(d) + "|" + project::dep_rev(d) + "|" +
+            project::dep_range(d) + "|" + project::dep_dir(d) + "|" + project::dep_output(d) + "|" + project::dep_lang(d) + "|" +
+            project::dep_prebuilt(d) + "|" + project::dep_package(d) + "|" + (if project::dep_optional(d) then "opt" else "-") + "|" +
+            lock::locked_commit(e) + "|" + lock::locked_checksum(e) + "|" + lock::locked_range(e) + "|" + lock::locked_tag(e) + "\n"
+        i += 1
+    end
+    return util::sha_of(t)
+end
+
 ;; Installs a list of dependencies (the project's [dependencies], or its [dev-dependencies]).
 ;; Returns the number that could not be satisfied.
 fn ensure_list(p: project::Project, deps: [project::Dep], label: string, verbose: bool, release: bool,
@@ -288,6 +309,17 @@ fn ensure_list(p: project::Project, deps: [project::Dep], label: string, verbose
     if array_len(deps) == 0 is return 0 end
 
     project::cache_ensure(p)
+    ;; bit 0.5: dependencies that were fully installed, linked and compiled by an earlier run, and are all still there
+    ;; exactly as recorded, are not looked at again — no `git ls-remote`, no tag resolution, no checksums of whole trees,
+    ;; no archive inspection. Whatever fails later in the build, the next run starts from here.
+    let stamp_ok: bool = incr::may_skip() && use_lock && !force && !locked_only() && !net::update_mode()
+    let spec: string = if stamp_ok || incr::stamps_on() then deps_spec(p, deps, release, use_lock) else ""
+    if stamp_ok && incr::deps_fresh(p, label, spec, incr::deps_state(p, deps)) is
+        ui::line(ui::bold(label) + " " + ui::dim("(" + to_string(array_len(deps)) + ")  up to date — all installed and compiled"))
+        util::bump("BIT_N_DEPS_FRESH")
+        ui::blank()
+        return 0
+    end
     ui::line(ui::bold(label) + " " + ui::dim("(" + to_string(array_len(deps)) + ")") +
              (if net::offline() then "  " + ui::yellow("offline") else "") +
              (if locked_only() then "  " + ui::dim("--locked") else ""))
@@ -333,6 +365,11 @@ fn ensure_list(p: project::Project, deps: [project::Dep], label: string, verbose
         i += 1
     end
     if bad == 0 && !locked_only() is lock::lock_write(project_lock_path(p), pl) end
+    if bad == 0 && use_lock && !locked_only() is
+        incr::deps_save(p, label, deps_spec(p, deps, release, use_lock), incr::deps_state(p, deps))
+    else is
+        incr::deps_forget(p, label)
+    end
     ui::blank()
     return bad
 end
