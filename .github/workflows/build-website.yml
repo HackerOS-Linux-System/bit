@@ -62,14 +62,14 @@ jobs:
     env:
       # absolute URLs in lib/<name>.html (canonical, og:*) and sitemap.xml
       SITE_URL: https://bit.io
-      BIT_URL: https://github.com/HackerOS-Linux-System/bit/releases/download/v0.3/bit
+      BIT_URL: https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit
       HACKERC_URL: https://github.com/HackerOS-Linux-System/HackerScript/releases/download/v0.6/hackerc
     steps:
       - uses: actions/checkout@v4
 
       # The site is written in HackerScript (website/cmd/*.hcs, `use <mode:website>`; no JavaScript, no TypeScript).
       # hackerc compiles it; bit runs the project's `site` command (see Bit.hk).
-      - name: Download bit v0.3 and hackerc v0.6
+      - name: Download bit v0.5 and hackerc v0.6
         run: |
           set -euo pipefail
           bin="$HOME/.local/bin"
