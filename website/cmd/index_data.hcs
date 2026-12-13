@@ -6,9 +6,7 @@ struct LibEntry [
     description: Str,
     tags: List<Str>,
     author: Str,
-    lang: Str,
-    rev: Str,
-    checksum: Str
+    lang: Str
 ]
 
 struct IndexRes [
@@ -94,7 +92,7 @@ fun to_entry(raw) [
     if lang == "any" [
         lang = lang_from_tags(tags)
     ]
-    end LibEntry(name, target, js_str(raw, "description"), tags, js_str(raw, "author"), lang, js_str(raw, "rev"), js_str(raw, "checksum"))
+    end LibEntry(name, target, js_str(raw, "description"), tags, js_str(raw, "author"), lang)
 ]
 
 const INDEX_CACHE_KEY = "index"
@@ -145,7 +143,9 @@ async fun load_index() -> IndexRes [
 
 !! `https://github.com/o/r(.git)` -> {o, r}; `.../tree/main/libs/x` -> ref "main", dir "libs/x".
 fun parse_github(url: Str) [
-    let m = re_match("^https:\\/\\/github\\.com\\/([^/\\s]+)\\/([^/\\s#?]+?)(?:\\.git)?(?:\\/tree\\/([^/\\s#?]+)(?:\\/([^\\s#?]*?))?)?\\/?(?:[#?].*)?$", "", url.trim())
+    let head = "^https:\\/\\/github\\.com\\/([^/\\s]+)\\/([^/\\s#?]+?)(?:\\.git)?"
+    let tree = "(?:\\/tree\\/([^/\\s#?]+)(?:\\/([^\\s#?]*?))?)?"
+    let m = re_match(head + tree + "\\/?(?:[#?].*)?$", "", url.trim())
     if is_null(m) or m[1] == "" or m[2] == "" [
         end null
     ]
