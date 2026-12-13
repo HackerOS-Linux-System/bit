@@ -7,7 +7,21 @@ const VERSION = "bitio-v6"
 const FONTS = "bitio-fonts-v1"
 const NETWORK_TIMEOUT_MS = 4000
 
-let SHELL = ["./", "index.html", "lib.html", "about.html", "settings.html", "offline.html", "home.js", "lib.js", "about.js", "settings.js", "repository.json", "images/icon.png", "images/logo.png"]
+let SHELL = [
+    "./",
+    "index.html",
+    "lib.html",
+    "about.html",
+    "settings.html",
+    "offline.html",
+    "home.js",
+    "lib.js",
+    "about.js",
+    "settings.js",
+    "repository.json",
+    "images/icon.png",
+    "images/logo.png"
+]
 
 let UNDEF = Array(1).at(0)
 
