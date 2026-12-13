@@ -2,7 +2,10 @@ const MAX_PREVIEW_BYTES = 250000
 const MAX_LINES = 6000
 
 let image_ext = word_set("png jpg jpeg gif webp svg ico bmp")
-let binary_ext = word_set("pdf zip gz tgz tar 7z rar bz2 xz woff woff2 ttf eot otf mp3 mp4 mov wav ogg webm avi exe dll so dylib a o class jar wasm bin dat pyc hlib bit")
+let binary_ext = word_set(cat([
+    "pdf zip gz tgz tar 7z rar bz2 xz woff woff2 ttf eot otf mp3 mp4 mov wav ogg webm avi exe dll so ",
+    "dylib a o class jar wasm bin dat pyc hlib bit"
+]))
 
 struct TreeNode [
     name: Str,
@@ -401,7 +404,10 @@ async fun ensure_tree_run() [
     src_status.textContent = st
     render_tree()
     if res.value.truncated [
-        src_tree_box.append(h("p", "muted small", ["Large repository — partial listing. ", gh_blank(github_url(src_repo, "tree", ""), "", ["Open on GitHub ↗"])]))
+        src_tree_box.append(h("p", "muted small", [
+            "Large repository — partial listing. ",
+            gh_blank(github_url(src_repo, "tree", ""), "", ["Open on GitHub ↗"])
+        ]))
     ]
 ]
 
@@ -439,7 +445,10 @@ fun src_head(path: Str, extra) [
 ]
 
 fun src_message(path: Str, text: Str) [
-    dom_set(src_view, [src_head(path, []), h("div", "src-unavailable", [h("p", "", [text])])])
+    dom_set(src_view, [
+        src_head(path, []),
+        h("div", "src-unavailable", [h("p", "", [text])])
+    ])
 ]
 
 fun highlight_lines(range, scroll: Bool) [
@@ -492,7 +501,10 @@ fun code_view(text: Str, path: Str, ext: Str) [
     ]
     let wrap = h("div", "src-code-wrap", [h("pre", "src-code", [code])])
     if cut [
-        wrap.append(h("p", "src-truncated-note", ["Showing the first " + fmt_int(MAX_LINES) + " of " + fmt_int(total) + " lines. ", gh_blank(github_url(src_repo, "blob", path), "", ["Open the full file on GitHub ↗"])]))
+        wrap.append(h("p", "src-truncated-note", [
+            "Showing the first " + fmt_int(MAX_LINES) + " of " + fmt_int(total) + " lines. ",
+            gh_blank(github_url(src_repo, "blob", path), "", ["Open the full file on GitHub ↗"])
+        ]))
     ]
     end wrap
 ]
@@ -545,7 +557,10 @@ async fun open_file(path: Str, range) [
         end 0
     ]
     if js_has(image_ext, ext) [
-        dom_set(src_view, [src_head(path, []), h("div", "src-image", [ha("img", ["src", raw_url(src_repo, path), "alt", path, "loading", "lazy", "referrerpolicy", "no-referrer"], [])])])
+        dom_set(src_view, [
+            src_head(path, []),
+            h("div", "src-image", [ha("img", ["src", raw_url(src_repo, path), "alt", path, "loading", "lazy", "referrerpolicy", "no-referrer"], [])])
+        ])
         end 0
     ]
     if js_has(binary_ext, ext) or entry.size > MAX_PREVIEW_BYTES [
@@ -665,7 +680,11 @@ async fun source_search(q: Str) [
     candidates = candidates.slice(0, 300)
     let progress = h("p", "muted small src-loading", [])
     let out = h("div", "src-results", [])
-    dom_set(src_view, [h("div", "src-view-head", [h("div", "src-breadcrumb", ["Search “" + q + "”"])]), progress, out])
+    dom_set(src_view, [
+        h("div", "src-view-head", [h("div", "src-breadcrumb", ["Search “" + q + "”"])]),
+        progress,
+        out
+    ])
     let ctx = js_new_obj()
     js_set(ctx, "needle", needle)
     js_set(ctx, "results", js_new_obj())
@@ -680,7 +699,9 @@ async fun source_search(q: Str) [
         end 0
     ]
     let files_n = js_keys(ctx.results).length
-    let summary = (ctx.hits as Str) + plural(ctx.hits, " match", " matches") + " in " + (files_n as Str) + plural(files_n, " file", " files") + " (" + (candidates.length as Str) + " files searched"
+    let hits_text = (ctx.hits as Str) + plural(ctx.hits, " match", " matches")
+    let files_text = (files_n as Str) + plural(files_n, " file", " files")
+    let summary = hits_text + " in " + files_text + " (" + (candidates.length as Str) + " files searched"
     if src_files.length > candidates.length [
         summary = summary + ", large/binary files skipped"
     ]
@@ -697,7 +718,12 @@ async fun source_search(q: Str) [
     for path in paths [
         let rows = [ha("a", ["class", "src-result-file", "href", source_hash(path, "")], [path])]
         for m in js_get(ctx.results, path) [
-            rows.push(ha("a", ["class", "src-result-line", "href", source_hash(path, ":L" + (m.n as Str))], [h("span", "ln-n", [(m.n as Str)]), h("code", "", marked_nodes(m.text, needle))]))
+            rows.push(ha("a", [
+                "class",
+                "src-result-line",
+                "href",
+                source_hash(path, ":L" + (m.n as Str))
+            ], [h("span", "ln-n", [(m.n as Str)]), h("code", "", marked_nodes(m.text, needle))]))
         ]
         out.append(h("section", "src-result", rows))
     ]
