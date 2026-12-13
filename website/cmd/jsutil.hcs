@@ -176,9 +176,9 @@ fun re_replace(p: Str, f: Str, s: Str, r: Str) -> Str [
     end String.prototype.replace.call(s, rx(p, f), r)
 ]
 
-!! Zamiana z funkcja: fn(grupy) -> napis. Wzorzec musi miec flage "g". Uzywa wlasnej instancji RegExp,
+!! Zamiana z funkcja: cb(grupy) -> napis. Wzorzec musi miec flage "g". Uzywa wlasnej instancji RegExp,
 !! bo fn moze wolac inne re_* (wspolny lastIndex z cache'u by sie psul).
-fun re_replace_fn(p: Str, f: Str, s: Str, fn) -> Str [
+fun re_replace_fn(p: Str, f: Str, s: Str, cb) -> Str [
     let r = RegExp(p, f)
     let out = ""
     let last = 0
@@ -189,7 +189,7 @@ fun re_replace_fn(p: Str, f: Str, s: Str, fn) -> Str [
         ]
         let at = m.index
         let whole = m.at(0)
-        out = out + s.slice(last, at) + fn(re_groups(m))
+        out = out + s.slice(last, at) + cb(re_groups(m))
         last = at + whole.length
         if whole.length == 0 [
             r.lastIndex = r.lastIndex + 1
@@ -420,6 +420,11 @@ fun json_parse(text: Str) [
 ]
 
 !! ---- napisy / liczby ----
+!! Skleja kawalki napisu (tryb website zabrania "a" + "b" i linii dluzszych niz 160 znakow).
+fun cat(parts) -> Str [
+    end parts.join("")
+]
+
 fun enc(s: Str) -> Str [
     end encodeURIComponent(s)
 ]
