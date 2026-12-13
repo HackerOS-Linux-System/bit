@@ -1,0 +1,267 @@
+mod util
+mod ui
+mod project
+mod lock
+
+;; incr.h# — incremental builds (bit 0.5)
+;;
+;; A build is skipped when nothing it depends on has changed since the last SUCCESSFUL one. What a build
+;; depends on is split into five components, each reduced to one hash:
+;;
+;;   tree   every file of the project (minus cache/, .bit/, target/, .git/, node_modules/, dist/, Bit.lock and
+;;          nested projects — those have their own stamps)
+;;   deps   every dependency: its content checksum + compiled archive (git/registry) or its whole tree (path)
+;;   opts   profile, language, platform, emit, features, edition, --bin, --ffi … of THIS build
+;;   tool   the compiler that would run: its path and `--version`
+;;   env    the few environment variables that change what a compiler produces (RUSTFLAGS, CFLAGS, CC …)
+;;
+;; After a successful build the components and the produced files (size + mtime) are written to
+;; <cache>/state/<member>-<key>.stamp. The next build recomputes the components; when they are equal and the
+;; outputs are still there untouched, nothing is compiled. A failed build writes nothing, so the last
+;; good stamp is never replaced by a broken one — and a member that already built keeps its stamp while the
+;; workspace stops at another member.
+;;
+;; Switches:   BIT_REBUILD=1 / --rebuild       ignore stamps for this run (stamps are still written)
+;;             BIT_INCREMENTAL=off              no stamps at all (settings: `bit settings set incremental off`)
+
+pub struct Comp is
+    pub cp_tree: string
+    pub cp_deps: string
+    pub cp_opts: string
+    pub cp_tool: string
+    pub cp_env:  string
+end
+
+pub fn stamps_on() -> bool is
+    let v: string = string_lower(env_get("BIT_INCREMENTAL"))
+    return !(v == "off" || v == "0" || v == "false" || v == "no" || v == "never")
+end
+
+pub fn forced() -> bool is
+    return env_get("BIT_REBUILD") == "1"
+end
+
+;; May a fresh stamp be believed in this run?
+pub fn may_skip() -> bool is
+    return stamps_on() && !forced()
+end
+
+pub fn state_dir(p: project::Project) -> string is
+    return project::cache_root(p) + "/state"
+end
+
+fn member_tag(p: project::Project) -> string is
+    if p.pj_sub != "" is return p.pj_sub end
+    return "root"
+end
+
+pub fn stamp_path(p: project::Project, key: string) -> string is
+    return state_dir(p) + "/" + member_tag(p) + "-" + key + ".stamp"
+end
+
+;; ── hashing ──────────────────────────────────────────────────────────────────
+
+fn sha_tool() -> string is
+    if util::tool_exists("sha256sum") is return "sha256sum" end
+    return "shasum -a 256"
+end
+
+;; Directories that never count as sources.
+fn ignored_dirs() -> string is
+    return "\\( -name cache -o -name .bit -o -name target -o -name .git -o -name node_modules -o -name dist \\)"
+end
+
+;; sha256 over every source file of `root` (path + content). Nested projects (a directory with its own Bit.hk)
+;; are left out: a workspace member is stamped on its own.
+pub fn tree_hash(root: string) -> string is
+    if !dir_exists(root) is return "-" end
+    let nested: string = util::capture("cd " + util::sq(root) + " && find . -mindepth 2 -name Bit.hk " +
+        "-not -path '*/cache/*' -not -path '*/.bit/*' -not -path '*/target/*' -not -path '*/node_modules/*' -not -path '*/.git/*' 2>/dev/null")
+    let mut prune: string = ""
+    if nested != "" is
+        let rows: [string] = string_split(nested, "\n")
+        let mut i: int = 0
+        while i < array_len(rows) is
+            let r: string = string_trim(rows[i])
+            if r != "" is prune = prune + " -path " + util::sq(util::dirname(r)) + " -prune -o" end
+            i += 1
+        end
+    end
+    let sha: string = sha_tool()
+    let cmd: string = "cd " + util::sq(root) + " && find . \\( -type d " + ignored_dirs() + " -prune \\) -o" + prune +
+                      " \\( -type f ! -name Bit.lock -print0 \\) | LC_ALL=C sort -z | xargs -0 -r " + sha + " 2>/dev/null | " + sha + " | cut -d' ' -f1"
+    return util::capture(cmd)
+end
+
+;; Size + mtime of every file in `dir` (one level), sorted — a compiled archive that was rebuilt looks different.
+pub fn files_state(dir: string) -> string is
+    if !dir_exists(dir) is return "-" end
+    return util::capture("find " + util::sq(dir) + " -maxdepth 1 -type f -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 -r stat -c '%s:%Y %n' 2>/dev/null")
+end
+
+;; Where a git/index dependency lives on disk (see installer::lib_dir).
+fn installed_dir(name: string, id: string) -> string is
+    if util::libs_flat() is return util::libs_dir() + "/" + name end
+    return util::libs_dir() + "/" + name + "/" + id
+end
+
+;; One line per dependency describing the exact thing the build would link against.
+pub fn deps_state(p: project::Project, deps: [project::Dep]) -> string is
+    let gl: lock::Lock = lock::lock_read(lock::global_lock_path())
+    let pl: lock::Lock = lock::lock_read(project::lock_path(p))
+    let mut out: string = ""
+    let mut i: int = 0
+    while i < array_len(deps) is
+        let d: project::Dep = deps[i]
+        let name: string = project::dep_name(d)
+        let kind: string = project::dep_kind(d)
+        let mut row: string = name + " " + kind
+        if kind == "path" is
+            let rel: string = project::dep_arg(d)
+            let dir: string = if string_starts_with(rel, "/") then rel else project::root_of(p) + "/" + rel
+            row = row + " tree=" + tree_hash(dir) + " out=" + util::sha_of(files_state(dir + "/.bit/out"))
+        else if project::is_registry_kind(kind) is
+            let e: lock::Locked = lock::lock_get(pl, name)
+            row = row + " " + lock::locked_version(e) + " " + lock::locked_checksum(e) +
+                  (if dir_exists(project::cache_libs(p) + "/" + kind + "/" + name) then " present" else " MISSING")
+        else if project::is_builtin_kind(kind) is
+            row = row + " builtin"
+        else is
+            let e: lock::Locked = lock::lock_get(gl, name)
+            let dir: string = installed_dir(name, lock::locked_id(e))
+            row = row + " " + lock::locked_version(e) + " " + lock::locked_checksum(e) + " " + lock::locked_output(e) +
+                  (if lock::locked_name(e) != "" && dir_exists(dir) then " present out=" + util::sha_of(files_state(dir + "/.bit/out")) else " MISSING")
+        end
+        out = out + row + "\n"
+        i += 1
+    end
+    return out
+end
+
+;; "path<TAB>version" of a compiler, asked once per process.
+pub fn tool_id(lang: string, tool: string) -> string is
+    let key: string = "BIT_TV_" + lang
+    let cached: string = env_get(key)
+    if cached != "" && string_starts_with(cached, tool + "\t") is return cached end
+    let ver: string = util::capture(util::sq(tool) + " --version 2>&1 | head -1")
+    let v: string = tool + "\t" + ver
+    env_set(key, v)
+    return v
+end
+
+pub fn env_state() -> string is
+    return util::capture("env | grep -E '^(HSHARP_EDITION|RUSTFLAGS|CFLAGS|CXXFLAGS|LDFLAGS|CC|CXX|BIT_FFI_TARGET|BIT_HSHARP_RELEASES)=' | LC_ALL=C sort")
+end
+
+pub fn comp_fp(c: Comp) -> string is
+    return util::sha_of("bit=" + util::bit_version() + "\ntree=" + c.cp_tree + "\ndeps=" + c.cp_deps + "\nopts=" + c.cp_opts +
+                        "\ntool=" + c.cp_tool + "\nenv=" + c.cp_env + "\n")
+end
+
+pub fn with_tree(c: Comp, tree: string) -> Comp is
+    return Comp { cp_tree: tree, cp_deps: c.cp_deps, cp_opts: c.cp_opts, cp_tool: c.cp_tool, cp_env: c.cp_env }
+end
+
+;; ── stamp files ──────────────────────────────────────────────────────────────
+
+fn stamp_lines(path: string) -> [string] is
+    if !file_exists(path) is return [] end
+    return string_split(file_read(path), "\n")
+end
+
+fn field(lines: [string], name: string) -> string is
+    let mut i: int = 0
+    while i < array_len(lines) is
+        if string_starts_with(lines[i], name + " ") is return string_slice(lines[i], string_len(name) + 1, string_len(lines[i])) end
+        i += 1
+    end
+    return ""
+end
+
+;; "" = the stamp says the build is current; otherwise why it is not.
+pub fn check(p: project::Project, key: string, c: Comp) -> string is
+    let path: string = stamp_path(p, key)
+    let lines: [string] = stamp_lines(path)
+    if array_len(lines) == 0 is return "no previous build" end
+    let cur: string = comp_fp(c)
+    if cur != field(lines, "fp") && cur != field(lines, "settled") is
+        if field(lines, "bit") != util::bit_version() is return "bit was updated" end
+        if field(lines, "tree") != c.cp_tree is return "sources changed" end
+        if field(lines, "deps") != c.cp_deps is return "dependencies changed" end
+        if field(lines, "opts") != c.cp_opts is return "build options changed" end
+        if field(lines, "tool") != c.cp_tool is return "compiler changed" end
+        return "environment changed"
+    end
+    let mut outs: int = 0
+    let mut i: int = 0
+    while i < array_len(lines) is
+        if string_starts_with(lines[i], "out ") is
+            outs += 1
+            let rest: string = string_slice(lines[i], 4, string_len(lines[i]))
+            let sp: int = string_find(rest, " ")
+            if sp > 0 is
+                let want: string = string_slice(rest, 0, sp)
+                let file: string = string_slice(rest, sp + 1, string_len(rest))
+                if util::stat_of(file) != want is return "output " + util::basename(file) + " is missing or was modified" end
+            end
+        end
+        i += 1
+    end
+    if outs == 0 is return "no recorded outputs" end
+    return ""
+end
+
+;; A marker older than everything the build is about to write; `save` finds the outputs with it.
+pub fn begin(p: project::Project, key: string) -> string is
+    let m: string = state_dir(p) + "/.t0-" + member_tag(p) + "-" + key
+    util::mkdir_p(state_dir(p))
+    util::run("touch " + util::sq(m))
+    return m
+end
+
+;; Records a successful build. `settled` is the fingerprint of the tree AFTER hooks / generators ran.
+;; Returns false (and removes the stamp) when the build left no file behind to vouch for.
+pub fn save(p: project::Project, key: string, c: Comp, settled: string, out_dir: string, marker: string) -> bool is
+    if !stamps_on() is return false end
+    let path: string = stamp_path(p, key)
+    let outs: string = util::capture("find " + util::sq(out_dir) + " -maxdepth 1 -type f -newer " + util::sq(marker) +
+                                     " -print0 2>/dev/null | LC_ALL=C sort -z | xargs -0 -r stat -c '%s:%Y %n' 2>/dev/null")
+    util::run("rm -f " + util::sq(marker))
+    if outs == "" is
+        util::run("rm -f " + util::sq(path))
+        return false
+    end
+    let rows: [string] = string_split(outs, "\n")
+    let mut text: string = "bit " + util::bit_version() + "\nfp " + comp_fp(c) + "\nsettled " + settled + "\ntree " + c.cp_tree +
+                           "\ndeps " + c.cp_deps + "\nopts " + c.cp_opts + "\ntool " + c.cp_tool + "\nenv " + c.cp_env + "\nat " + util::now_iso() + "\n"
+    let mut i: int = 0
+    while i < array_len(rows) is
+        if string_trim(rows[i]) != "" is text = text + "out " + rows[i] + "\n" end
+        i += 1
+    end
+    util::write_if_changed(path, text)
+    return true
+end
+
+;; ── dependency stamp (workflow::ensure_list) ─────────────────────────────────
+;; `spec` = what Bit.hk + Bit.lock ask for, `live` = what is installed right now. Both equal to the
+;; values saved after the last fully successful install → nothing to fetch, resolve, link or compile.
+
+fn dep_stamp_path(p: project::Project, label: string) -> string is
+    return state_dir(p) + "/deps-" + member_tag(p) + "-" + label + ".stamp"
+end
+
+pub fn deps_fresh(p: project::Project, label: string, spec: string, live: string) -> bool is
+    let lines: [string] = stamp_lines(dep_stamp_path(p, label))
+    if array_len(lines) == 0 is return false end
+    return field(lines, "spec") == util::sha_of(spec) && field(lines, "live") == util::sha_of(live) && field(lines, "bit") == util::bit_version()
+end
+
+pub fn deps_save(p: project::Project, label: string, spec: string, live: string) is
+    if !stamps_on() is return end
+    util::write_if_changed(dep_stamp_path(p, label), "bit " + util::bit_version() + "\nspec " + util::sha_of(spec) + "\nlive " + util::sha_of(live) + "\nat " + util::now_iso() + "\n")
+end
+
+pub fn deps_forget(p: project::Project, label: string) is
+    util::run("rm -f " + util::sq(dep_stamp_path(p, label)))
+end
