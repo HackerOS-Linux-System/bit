@@ -187,7 +187,7 @@ local function bit_version()
       if v then return v end
     end
   end
-  return "0.1.0"
+  return "0.5.0"
 end
 
 local function version()
@@ -200,7 +200,7 @@ local function version()
     code = tonumber((C.capture("git -C " .. sq(ROOT) .. " rev-list --count HEAD"))) or 1
   end
   -- store-friendly: marketing version must be dotted numerics for iOS
-  local ios_name = name:match("^(%d+%.%d+%.%d+)") or name:match("^(%d+%.%d+)") or "0.1.0"
+  local ios_name = name:match("^(%d+%.%d+%.%d+)") or name:match("^(%d+%.%d+)") or "0.5.0"
   return { name = name, code = math.floor(code), ios_name = ios_name }
 end
 
