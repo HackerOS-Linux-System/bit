@@ -12,7 +12,7 @@ const HACKERC = process.env.HACKERC || "hackerc";
 let b; // window.bitio
 let win;
 
-before(() => {
+before(async () => {
   const out = mkdtempSync(join(tmpdir(), "bitio-probe-"));
   const res = spawnSync(HACKERC, ["website", "probe.hcs", "-o", out], { cwd: here, encoding: "utf8" });
   const log = `${res.stdout}${res.stderr}`;
@@ -24,6 +24,11 @@ before(() => {
   win.TextEncoder = TextEncoder;
   win.TextDecoder = TextDecoder;
   win.crypto.subtle || Object.defineProperty(win, "crypto", { value: globalThis.crypto });
+  // app.js odpala main() od razu tylko gdy dokument nie jest juz w stanie "loading"; w przeciwnym razie czeka na
+  // DOMContentLoaded. jsdom konczy parsowanie asynchronicznie, wiec bez tego `window.bitio` nie istnieje w momencie asercji.
+  if (win.document.readyState === "loading") {
+    await new Promise((resolve) => win.document.addEventListener("DOMContentLoaded", resolve, { once: true }));
+  }
   win.eval(readFileSync(join(out, "app.js"), "utf8"));
   b = win.bitio;
   assert.ok(b && typeof b.parse_hk === "function", "probe loaded");
