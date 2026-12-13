@@ -1,6 +1,6 @@
 [package]
 -> name        => bit
--> version     => 0.3.0
+-> version     => 0.5.0
 -> description => Package manager for HackerOS programing languages.
 -> authors     => ["HackerOS Team <hackeros068@gmail.com>"]
 -> license     => Apache-2.0
@@ -29,8 +29,8 @@
 --> run => bit check
 --> description => Type-check every module
 -> site
---> run => cd website && npm ci --no-audit --no-fund && bash scripts/build.sh
---> description => Build the bit.io website (HackerScript, mode:website) into website/dist
+--> run => cd website && npm ci && npm run build
+--> description => Build the bit.io website (TypeScript) into website/dist
 -> install-local
 --> run => install -Dm755 cache/build/release/bit /usr/bin/bit
 --> description => Install the release binary to /usr/bin
