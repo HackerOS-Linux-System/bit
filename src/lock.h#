@@ -106,10 +106,9 @@ fn write_items(path: string, items: [Locked]) is
         out = out + o + "\n"
         i += 1
     end
-    ;; write next to the target and rename — a crash never leaves a half-written lock
-    let tmp: string = path + ".tmp"
-    file_write(tmp, out)
-    util::run("mv -f " + util::sq(tmp) + " " + util::sq(path))
+    ;; written next to the target and renamed — a crash never leaves a half-written lock — and only when the
+    ;; content changed, so an unchanged lock keeps its mtime (daemon change detection, stamps)
+    util::write_if_changed(path, out)
 end
 
 pub fn lock_read(path: string) -> Lock is
