@@ -1,0 +1,17 @@
+{
+  "name": "bit-io-website",
+  "version": "0.4.0",
+  "private": true,
+  "description": "bit.io - the library index (HackerScript, mode:website). Dev dependencies are used only by the tests and by prerendering (--ssr).",
+  "type": "module",
+  "scripts": {
+    "build": "bash scripts/build.sh",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "jsdom": "^25.0.1"
+  }
+}
