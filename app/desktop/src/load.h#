@@ -39,7 +39,7 @@ const MAX_VIEW_BYTES: int = 2000000
 const MAX_API_FILE: int = 300000
 const MAX_API_FILES: int = 150
 const MAX_HITS: int = 200
-const INDEX_URL: string = "https://raw.githubusercontent.com/HackerOS-Linux-System/bit/main/index/repository.json"
+const INDEX_URL: string = "https://raw.githubusercontent.com/HackerOS-Linux-System/bit.io/main/index/repository.json"
 
 fn manifest_names() -> [string] is
     return ["Bit.hk", "bit.hk"]
