@@ -1,0 +1,447 @@
+mod util
+mod ui
+mod project
+
+;; daemon.h# — `bit --daemon` (bit 0.5)
+;;
+;; OPTIONAL. Nothing in this file runs unless the user passes `--daemon` (or says `bit daemon start`). Without it
+;; bit never starts, contacts or leaves behind a background process.
+;;
+;; What it is: one background process per project / workspace that trades CPU and memory for waiting time.
+;;
+;;   * it WATCHES the sources (a cheap stat-signature of the project, its members and its `path` dependencies);
+;;   * after the first `bit --daemon` it BUILDS IN THE BACKGROUND whenever they change (debounced, `nice`d), with the
+;;     same arguments as your last request — so the build is usually finished when you ask for it;
+;;   * a request that finds the signature unchanged since a finished build is answered at once (a failed build
+;;     is replayed the same way: you see the error again without compiling anything);
+;;   * a request that arrives while a background build of the same thing is running ATTACHES to it;
+;;   * the builds it runs compile independent workspace members IN PARALLEL (waves of the dependency graph,
+;;     up to --jobs / BIT_JOBS at once) — that is the extra load;
+;;   * it exits by itself after BIT_DAEMON_IDLE minutes without a request (default 20; 0 = never).
+;;
+;; Correctness never depends on the daemon: every build it runs is an ordinary `bit build` (content-hash stamps,
+;; see incr.h#), and if the daemon cannot be started or dies, the client builds locally.
+;;
+;; Files (<bit dir>/daemon/<key>/, key = first 12 hex of sha256(project root)):
+;;   pid  root  started  ready  stop  daemon.log
+;;   req/<id>          a request (line 1: the bit command line, line 2: `rebuild` or `-`)
+;;   jobs/<id>.sh      what to run for it (cd, the client's environment, exec bit …)   jobs/<id>.roots  watched directories
+;;   out/<id>.log|.rc  output and exit status of a job; out/<id>.attach names the job a request joined
+
+fn base_dir() -> string is return util::bit_dir() + "/daemon" end
+
+pub fn key_of(root: string) -> string is
+    return string_slice(util::sha_of(root), 0, 12)
+end
+
+pub fn dir_for(root: string) -> string is
+    return base_dir() + "/" + key_of(root)
+end
+
+fn pid_of(dir: string) -> int is
+    if !file_exists(dir + "/pid") is return -1 end
+    let n: int = str_to_int(string_trim(file_read(dir + "/pid")))
+    return n
+end
+
+;; Is the process in `dir/pid` alive AND a bit daemon (not a recycled pid)?
+pub fn alive(dir: string) -> bool is
+    let pid: int = pid_of(dir)
+    if pid <= 1 is return false end
+    if util::run("kill -0 " + to_string(pid) + " 2>/dev/null") != 0 is return false end
+    let cmdline: string = util::capture("tr '\\0' ' ' < /proc/" + to_string(pid) + "/cmdline 2>/dev/null")
+    return cmdline == "" || string_contains(cmdline, "__daemon-run")
+end
+
+fn idle_minutes() -> int is
+    let v: string = env_get("BIT_DAEMON_IDLE")
+    if v == "" is return 20 end
+    let n: int = str_to_int(v)
+    if n < 0 is return 20 end
+    return n
+end
+
+fn log_line(dir: string, msg: string) is
+    util::run("printf '%s %s\\n' " + util::sq(util::now_iso()) + " " + util::sq(msg) + " >> " + util::sq(dir + "/daemon.log"))
+end
+
+;; ── change detection ─────────────────────────────────────────────────────────
+
+fn ignored_dirs() -> string is
+    return "\\( -name cache -o -name .bit -o -name target -o -name .git -o -name node_modules -o -name dist \\)"
+end
+
+;; One hash for "everything that could change the build": path + size + mtime of every source file of every
+;; watched directory (stat only — nothing is read), plus the lock files that pin dependencies.
+fn signature(roots_text: string, locks: string) -> string is
+    let rows: [string] = string_split(roots_text, "\n")
+    let mut dirs: string = ""
+    let mut i: int = 0
+    while i < array_len(rows) is
+        let r: string = string_trim(rows[i])
+        if r != "" && dir_exists(r) is dirs = dirs + " " + util::sq(r) end
+        i += 1
+    end
+    if dirs == "" is return "-" end
+    let cmd: string = "{ find" + dirs + " \\( -type d " + ignored_dirs() + " -prune \\) -o -type f -printf '%p %s %T@\\n' 2>/dev/null; " +
+                      "stat -c '%n %s %Y' " + locks + " 2>/dev/null; } | LC_ALL=C sort | sha256sum | cut -d' ' -f1"
+    return util::capture(cmd)
+end
+
+fn lock_files(root: string) -> string is
+    return util::sq(root + "/Bit.lock") + " " + util::sq(util::bit_dir() + "/bit.lock")
+end
+
+;; ── jobs ─────────────────────────────────────────────────────────────────────
+
+fn start_job(dir: string, out_id: string, script_id: string, spec: bool) is
+    let base: string = dir + "/out/" + out_id
+    let runner: string = base + ".run"
+    let body: string = "#!/bin/sh\necho $$ > " + util::sq(base + ".pid") + "\n" +
+        (if spec then "BIT_DAEMON_SPEC=1 nice -n 10 " else "") + "sh " + util::sq(dir + "/jobs/" + script_id + ".sh") +
+        " > " + util::sq(base + ".log") + " 2>&1 < /dev/null\n" +
+        "echo $? > " + util::sq(base + ".rc.tmp") + "\nmv -f " + util::sq(base + ".rc.tmp") + " " + util::sq(base + ".rc") + "\n"
+    util::run("rm -f " + util::sq(base + ".rc") + " " + util::sq(base + ".log"))
+    file_write(runner, body)
+    util::run("setsid sh " + util::sq(runner) + " >/dev/null 2>&1 < /dev/null &")
+end
+
+fn kill_job(dir: string, out_id: string) is
+    let pidf: string = dir + "/out/" + out_id + ".pid"
+    if file_exists(pidf) is
+        let pid: string = string_trim(file_read(pidf))
+        if pid != "" is util::run("kill -TERM -- -" + pid + " 2>/dev/null; kill -TERM " + pid + " 2>/dev/null") end
+    end
+    util::run("rm -f " + util::sq(dir + "/out/" + out_id) + ".*")
+end
+
+fn read_rc(dir: string, out_id: string) -> int is
+    let t: string = string_trim(file_read(dir + "/out/" + out_id + ".rc"))
+    if t == "" is return 1 end
+    return str_to_int(t)
+end
+
+;; ── the daemon process (`bit __daemon-run <root>`) ───────────────────────────
+
+pub fn run(root: string) -> int is
+    let dir: string = dir_for(root)
+    util::mkdir_p(dir + "/req")
+    util::mkdir_p(dir + "/jobs")
+    util::mkdir_p(dir + "/out")
+    if alive(dir) && pid_of(dir) != proc_id() is return 0 end
+    file_write(dir + "/pid", to_string(proc_id()) + "\n")
+    file_write(dir + "/root", root + "\n")
+    file_write(dir + "/started", to_string(time_ms()) + "\n")
+    util::run("rm -f " + util::sq(dir + "/stop") + " " + util::sq(dir + "/out/") + "* 2>/dev/null")
+    util::run("tail -n 200 " + util::sq(dir + "/daemon.log") + " > " + util::sq(dir + "/daemon.log.tmp") + " 2>/dev/null; mv -f " +
+              util::sq(dir + "/daemon.log.tmp") + " " + util::sq(dir + "/daemon.log") + " 2>/dev/null")
+    log_line(dir, "daemon " + util::bit_version() + " started for " + root + " (pid " + to_string(proc_id()) + ", idle limit " + to_string(idle_minutes()) + " min)")
+    file_write(dir + "/ready", "1\n")
+
+    let idle_ms: int = idle_minutes() * 60000
+    let locks: string = lock_files(root)
+    let mut last_activity: int = time_ms()
+    let mut job: string = ""            ;; out id of the running job
+    let mut job_kind: string = ""       ;; req | spec
+    let mut job_sig: string = ""
+    let mut job_cmd: string = ""
+    let mut warm_cmd: string = ""       ;; the command line of the last request
+    let mut warm_script: string = ""    ;; jobs/<id>.sh to run speculatively
+    let mut warm_out: string = ""       ;; out id of the last finished job
+    let mut done_cmd: string = ""       ;; the command line that job ran
+    let mut warm_sig: string = ""
+    let mut warm_rc: int = -1
+    let mut roots_text: string = root
+    let mut seen_sig: string = ""
+    let mut seen_since: int = 0
+    let mut last_check: int = 0
+    let mut spec_n: int = 0
+    let mut running: bool = true
+
+    while running is
+        let now: int = time_ms()
+        if file_exists(dir + "/stop") is
+            running = false
+        else is
+            ;; 1. a job finished
+            if job != "" && file_exists(dir + "/out/" + job + ".rc") is
+                let rc: int = read_rc(dir, job)
+                warm_rc = rc
+                warm_sig = job_sig
+                done_cmd = job_cmd
+                warm_out = job
+                last_activity = now
+                log_line(dir, job_kind + " build " + job + " finished (exit " + to_string(rc) + ")")
+                job = ""
+                ;; old request files
+                util::run("find " + util::sq(dir + "/jobs") + " " + util::sq(dir + "/out") + " -type f -mmin +120 -delete 2>/dev/null")
+            end
+
+            ;; 2. the oldest request
+            let pend: string = util::capture("ls -1 " + util::sq(dir + "/req") + " 2>/dev/null | LC_ALL=C sort | head -n 1")
+            if pend != "" is
+                last_activity = now
+                let rf: string = dir + "/req/" + pend
+                let lines: [string] = string_split(file_read(rf), "\n")
+                let cmd: string = if array_len(lines) > 0 then lines[0] else ""
+                let rebuild: bool = array_len(lines) > 1 && lines[1] == "rebuild"
+                if file_exists(dir + "/jobs/" + pend + ".roots") is roots_text = file_read(dir + "/jobs/" + pend + ".roots") end
+                let sig: string = signature(roots_text, locks)
+                if job != "" && job_kind == "spec" && cmd == job_cmd && sig == job_sig && !rebuild is
+                    ;; the background build is doing exactly what was asked: join it
+                    file_write(dir + "/out/" + pend + ".attach", job + "\n")
+                    util::run("rm -f " + util::sq(rf))
+                    log_line(dir, "request " + pend + " attached to " + job)
+                else if job != "" && job_kind == "spec" is
+                    log_line(dir, "request " + pend + " differs from the background build — stopping it")
+                    kill_job(dir, job)
+                    job = ""
+                else if job == "" is
+                    util::run("rm -f " + util::sq(rf))
+                    warm_cmd = cmd
+                    warm_script = pend
+                    if !rebuild && warm_rc >= 0 && warm_out != "" && cmd == done_cmd && sig == warm_sig is
+                        ;; answered from the finished build
+                        if warm_rc == 0 is
+                            file_write(dir + "/out/" + pend + ".log", "  " + "✓  already built by the bit daemon — nothing changed since\n")
+                        else is
+                            util::run("cp -f " + util::sq(dir + "/out/" + warm_out + ".log") + " " + util::sq(dir + "/out/" + pend + ".log") + " 2>/dev/null")
+                            util::run("printf '%s\\n' '  (the same failure as the last build — nothing changed since)' >> " + util::sq(dir + "/out/" + pend + ".log"))
+                        end
+                        file_write(dir + "/out/" + pend + ".rc", to_string(warm_rc) + "\n")
+                        log_line(dir, "request " + pend + " answered from the last build")
+                    else is
+                        start_job(dir, pend, pend, false)
+                        job = pend
+                        job_kind = "req"
+                        job_sig = sig
+                        job_cmd = cmd
+                        warm_rc = -1
+                        log_line(dir, "request " + pend + " started: " + cmd)
+                    end
+                end
+            else if job == "" && warm_script != "" && file_exists(dir + "/jobs/" + warm_script + ".sh") && now - last_check >= 600 is
+                ;; 3. nothing to do for a client: build in the background when something changed (and stayed changed for a moment)
+                last_check = now
+                let cur: string = signature(roots_text, locks)
+                if cur != seen_sig is
+                    seen_sig = cur
+                    seen_since = now
+                else if cur != warm_sig && now - seen_since >= 800 is
+                    spec_n += 1
+                    let sid: string = "spec-" + to_string(spec_n)
+                    start_job(dir, sid, warm_script, true)
+                    job = sid
+                    job_kind = "spec"
+                    job_sig = cur
+                    job_cmd = warm_cmd
+                    log_line(dir, "sources changed — building in the background (" + sid + ")")
+                end
+            end
+
+            ;; 4. idle
+            if idle_ms > 0 && job == "" && now - last_activity > idle_ms is
+                log_line(dir, "idle for " + to_string(idle_minutes()) + " min — exiting")
+                running = false
+            end
+        end
+        if running is sleep_ms(120) end
+    end
+    if job != "" is kill_job(dir, job) end
+    util::run("rm -f " + util::sq(dir + "/pid") + " " + util::sq(dir + "/ready") + " " + util::sq(dir + "/stop"))
+    log_line(dir, "daemon stopped")
+    return 0
+end
+
+;; ── the client side ──────────────────────────────────────────────────────────
+
+fn start(root: string, verbose: bool) -> bool is
+    let dir: string = dir_for(root)
+    util::mkdir_p(dir)
+    if alive(dir) is return true end
+    util::run("rm -f " + util::sq(dir + "/ready") + " " + util::sq(dir + "/stop"))
+    if verbose is ui::note("starting the bit daemon for " + root) end
+    util::run("setsid nohup " + util::sq(util::self_exe()) + " __daemon-run " + util::sq(root) + " >> " + util::sq(dir + "/daemon.log") + " 2>&1 < /dev/null &")
+    let mut waited: int = 0
+    while !file_exists(dir + "/ready") && waited < 8000 is
+        sleep_ms(50)
+        waited += 50
+    end
+    return file_exists(dir + "/ready") && alive(dir)
+end
+
+;; Prints what job `id` has written to its log since byte `off`; returns the new offset.
+fn flush_log(path: string, off: int) -> int is
+    if !file_exists(path) is return off end
+    let size: int = str_to_int(util::capture("wc -c < " + util::sq(path)))
+    if size > off is
+        util::run("tail -c +" + to_string(off + 1) + " " + util::sq(path))
+        return size
+    end
+    return off
+end
+
+;; Hands `cmdline` (a `bit build …` command line, without --daemon) to the project's daemon, starting it when needed,
+;; and shows its output as it is written. Returns the exit status of the build, or -1 when the daemon cannot be used
+;; (the caller then builds locally).
+pub fn build_via(root: string, cmdline: string, roots_text: string, rebuild: bool, verbose: bool) -> int is
+    if util::run("command -v setsid >/dev/null 2>&1") != 0 is
+        ui::warn("--daemon needs `setsid` (util-linux) — building without the daemon")
+        return -1
+    end
+    if !start(root, verbose) is
+        ui::warn("the bit daemon did not start (see " + dir_for(root) + "/daemon.log) — building without it")
+        return -1
+    end
+    let dir: string = dir_for(root)
+    let id: string = to_string(time_ms()) + "-" + to_string(proc_id())
+    let envf: string = dir + "/jobs/" + id + ".env"
+    util::run("export -p > " + util::sq(envf) + " 2>/dev/null")
+    file_write(dir + "/jobs/" + id + ".roots", roots_text + "\n")
+    file_write(dir + "/jobs/" + id + ".sh",
+        "cd " + util::sq(project::cwd()) + " || exit 1\n. " + util::sq(envf) + " 2>/dev/null\nunset BIT_DAEMON\n" +
+        "if [ -n \"$BIT_DAEMON_SPEC\" ]; then unset BIT_REBUILD; fi\n" +
+        "BIT_DAEMON_WORKER=1 BIT_PARALLEL=1 exec " + util::sq(util::self_exe()) + " " + cmdline + "\n")
+    ;; the request appears atomically
+    file_write(dir + "/req/" + id + ".tmp", cmdline + "\n" + (if rebuild then "rebuild" else "-") + "\n")
+    util::run("mv -f " + util::sq(dir + "/req/" + id + ".tmp") + " " + util::sq(dir + "/req/" + id))
+
+    let mut off: int = 0
+    let mut target: string = id
+    let mut waited: int = 0
+    while true is
+        if file_exists(dir + "/out/" + id + ".attach") is target = string_trim(file_read(dir + "/out/" + id + ".attach")) end
+        let logf: string = dir + "/out/" + target + ".log"
+        let rcf: string = dir + "/out/" + target + ".rc"
+        off = flush_log(logf, off)
+        if file_exists(rcf) is
+            off = flush_log(logf, off)
+            let rc: int = read_rc(dir, target)
+            return rc
+        end
+        if !alive(dir) && waited > 1500 is
+            ui::warn("the bit daemon stopped while building — building without it")
+            return -1
+        end
+        sleep_ms(60)
+        waited += 60
+    end
+    return 1
+end
+
+;; ── `bit daemon …` ───────────────────────────────────────────────────────────
+
+fn started_ago(dir: string) -> string is
+    if !file_exists(dir + "/started") is return "?" end
+    return util::elapsed_str(time_ms() - str_to_int(string_trim(file_read(dir + "/started"))))
+end
+
+fn show_one(dir: string) is
+    let root: string = if file_exists(dir + "/root") then string_trim(file_read(dir + "/root")) else "?"
+    if alive(dir) is
+        ui::ok(ui::bold("running") + "  pid " + to_string(pid_of(dir)) + "  " + ui::dim("up " + started_ago(dir) + "  idle limit " + to_string(idle_minutes()) + " min"))
+    else is
+        ui::bad(ui::red("not running"))
+    end
+    ui::line("  project  " + root)
+    ui::line("  log      " + ui::dim(dir + "/daemon.log"))
+end
+
+pub fn cmd(action: string, verbose: bool, everything: bool) -> int is
+    if action == "" || action == "status" is
+        if everything is
+            let dirs: string = util::capture("ls -1 " + util::sq(base_dir()) + " 2>/dev/null")
+            if dirs == "" is
+                ui::note("no bit daemon has been started")
+                return 0
+            end
+            let rows: [string] = string_split(dirs, "\n")
+            let mut i: int = 0
+            while i < array_len(rows) is
+                if string_trim(rows[i]) != "" is show_one(base_dir() + "/" + string_trim(rows[i])) end
+                i += 1
+            end
+            return 0
+        end
+        let p: project::Project = project::load_here()
+        if !project::is_loaded(p) is
+            ui::fail("no Bit.hk found — run `bit daemon status --all` to list every daemon")
+            return 1
+        end
+        show_one(dir_for(project::root_of(p)))
+        return 0
+    end
+    if action == "stop" is
+        if everything is
+            let dirs: string = util::capture("ls -1 " + util::sq(base_dir()) + " 2>/dev/null")
+            let rows: [string] = string_split(dirs, "\n")
+            let mut n: int = 0
+            let mut i: int = 0
+            while i < array_len(rows) is
+                let d: string = base_dir() + "/" + string_trim(rows[i])
+                if string_trim(rows[i]) != "" && alive(d) is
+                    file_write(d + "/stop", "1\n")
+                    n += 1
+                end
+                i += 1
+            end
+            ui::ok("asked " + to_string(n) + " daemon(s) to stop")
+            return 0
+        end
+        let p: project::Project = project::load_here()
+        if !project::is_loaded(p) is
+            ui::fail("no Bit.hk found")
+            return 1
+        end
+        let d: string = dir_for(project::root_of(p))
+        if !alive(d) is
+            ui::note("the daemon is not running")
+            return 0
+        end
+        file_write(d + "/stop", "1\n")
+        let mut waited: int = 0
+        while alive(d) && waited < 5000 is
+            sleep_ms(100)
+            waited += 100
+        end
+        if alive(d) is
+            util::run("kill " + to_string(pid_of(d)) + " 2>/dev/null")
+        end
+        ui::ok("daemon stopped")
+        return 0
+    end
+    if action == "start" || action == "restart" is
+        let p: project::Project = project::load_here()
+        if !project::is_loaded(p) is
+            ui::fail("no Bit.hk found")
+            return 1
+        end
+        if action == "restart" is
+            let d: string = dir_for(project::root_of(p))
+            if alive(d) is
+                file_write(d + "/stop", "1\n")
+                let mut waited: int = 0
+                while alive(d) && waited < 5000 is
+                    sleep_ms(100)
+                    waited += 100
+                end
+            end
+        end
+        if !start(project::root_of(p), verbose) is
+            ui::fail("the daemon did not start — see " + dir_for(project::root_of(p)) + "/daemon.log")
+            return 1
+        end
+        show_one(dir_for(project::root_of(p)))
+        return 0
+    end
+    if action == "log" is
+        let p: project::Project = project::load_here()
+        if !project::is_loaded(p) is
+            ui::fail("no Bit.hk found")
+            return 1
+        end
+        return util::run("tail -n 60 " + util::sq(dir_for(project::root_of(p)) + "/daemon.log") + " 2>/dev/null")
+    end
+    ui::fail("unknown `bit daemon` command '" + action + "'   (status | start | stop | restart | log   [--all])")
+    return 2
+end
