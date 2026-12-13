@@ -188,7 +188,7 @@ index/      repository.json
 ```
 
 Ranges are resolved against the library's git tags (`v1.2.3` or `1.2.3`; pre-releases are ignored).
-The result is written to the project's **`Bit.lock`** (JSON Lines: name, resolved tag, commit,
+The result is written to the project's **`Bit.lock`** (a pretty-printed JSON array: name, resolved tag, commit,
 checksum, and the range it came from). Commit it.
 
 | command | does |
@@ -317,7 +317,7 @@ bit is written in H# and built on these libraries, none of which is re-implement
 | `.hk` manifests | **hk-parser** (`bit-io/hk-parser`; Rust staticlib with a C ABI, linked with `extern static`) |
 | progress bars | **progress-bar** (`bit-io/progress-bar`, pure H#) |
 | colours of `bit help` / `bit --version` | **colors** (`bit-io/colors`, pure H#: named colours, gradients; honours `NO_COLOR`, `TERM=dumb`, `COLORTERM`, downgrades to 256/16 colours) |
-| JSON | H# `std -> json` (in compiled H# it reads flat objects only, so `bit.lock` is JSON Lines and the index is cut into one chunk per library before `json::get_str`) |
+| JSON | H# `std -> json` (in compiled H# it reads flat objects only, so `bit.lock` is a list of flat objects and the index is cut into one chunk per library before `json::get_str`) |
 
 `scripts/bootstrap-ci.sh` sets everything up: it installs H# with the official
 `install-utils.sh` + `install.sh` from the H-Sharp repository, puts hk-parser, progress-bar, nidus and colors in
@@ -445,7 +445,7 @@ bit --no-incremental    # no stamps at all           (settings: bit settings set
   `.bit/pristine`, not by hashing a directory that a native build (`target/`, caches) has since changed.
 * Path dependencies (also workspace members used as dependencies) are rebuilt by the same stamps instead of a
   "file newer than archive" guess, and an unchanged archive keeps its mtime so dependents are not invalidated.
-* `Bit.lock` and the global `bit.lock` are rewritten only when their content changes.
+* `Bit.lock` and the global `bit.lock` are rewritten only when their content changes, and are now pretty-printed (a JSON array, one indented object per library); locks written by older bit versions are read as before and converted on the next save.
 
 ### `--daemon` (optional)
 
