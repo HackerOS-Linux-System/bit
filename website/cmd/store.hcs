@@ -5,8 +5,6 @@ const TTL_README = 2700000
 const TTL_TREE = 7200000
 const TTL_FILE = 7200000
 const TTL_META = 7200000
-const TTL_REV = 3600000
-const TTL_RELEASES = 1800000
 
 struct CacheStats [
     entries: Int,
@@ -125,7 +123,7 @@ fun cache_stats() -> CacheStats [
         if not is_null(raw) [
             bytes = bytes + raw.length * 2
         ]
-        let m = re_match("^(?:manifest|readme|tree|src|releases|meta|rev|dir|api):(.+?)(?:@|$)", "", k)
+        let m = re_match("^(?:manifest|readme|tree|src|meta|dir|api):(.+?)(?:@|$)", "", k)
         if not is_null(m) [
             js_set(libs, m[1], true)
         ]
