@@ -14,7 +14,8 @@ pub fn build_one(p: project::Project, o: build::BuildOpts, use_lock: bool, in_ws
     if features::activate(p, flags::features_for(p, in_ws), flags::no_default(), flags::all_features(), build::opts_verbose(o)) != 0 is
         return 1
     end
-    if workflow::ensure_deps(p, build::opts_verbose(o), build::opts_release(o), use_lock, false) != 0 is
+    ;; (a parallel workspace build installs every member's dependencies once, up front — see workspace::build_parallel)
+    if !flags::deps_ready() && workflow::ensure_deps(p, build::opts_verbose(o), build::opts_release(o), use_lock, false) != 0 is
         ui::fail("some dependencies could not be installed")
         return 1
     end
