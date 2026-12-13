@@ -26,8 +26,10 @@ mod bitpkg
 mod locator
 mod help
 mod hlibcmd
+mod incr
+mod daemon
 
-pub fn version() -> string is return "0.3.0" end
+pub fn version() -> string is return util::bit_version() end
 
 pub fn print_version() is
     help::print_version(version())
@@ -168,6 +170,15 @@ pub fn cmd_cache() -> int is
 end
 
 ;; ── Custom commands ──────────────────────────────────────────────────────────
+
+pub fn cmd_daemon(action: string, verbose: bool, everything: bool) -> int is
+    return daemon::cmd(action, verbose, everything)
+end
+
+pub fn daemon_run(root: string) -> int is
+    if root == "" is return 2 end
+    return daemon::run(root)
+end
 
 pub fn cmd_x(name: string, args: string) -> int is
     let p: project::Project = need_project()
@@ -771,7 +782,7 @@ end
 
 ;; ── publish ──────────────────────────────────────────────────────────────────
 ;; There is no upload step: a library is "published" by adding an entry to
-;; index/repository.json in the bit repository (pull request).
+;; index/repository.json in the bit.io repository (pull request).
 
 pub fn cmd_publish() -> int is
     let p: project::Project = need_project()
@@ -816,7 +827,7 @@ pub fn cmd_publish() -> int is
     ui::ok(name + " is ready to be listed")
     ui::blank()
     ui::line("Add this to " + ui::bold("index/repository.json") + " (\"libraries\") in " +
-             "https://github.com/HackerOS-Linux-System/bit  and open a pull request:")
+             "https://github.com/HackerOS-Linux-System/bit.io  and open a pull request:")
     ui::blank()
     write("    {")
     write("      \"name\": \"" + util::json_esc(name) + "\",")
