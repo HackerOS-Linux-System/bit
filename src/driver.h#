@@ -9,6 +9,8 @@ mod workspace
 mod devtools
 mod installer
 mod features
+mod daemon
+mod incr
 
 ;; The top-level commands that know about workspaces: `bit`, `bit build`, `bit run`,
 ;; `bit check`, `bit test`, `bit clean`. One package → `pipeline::build_one`; a workspace root →
@@ -50,11 +52,22 @@ fn no_project() -> int is
     return 1
 end
 
+;; `--daemon`: hand the build to the project's background daemon (daemon.h#). -1 = not asked for / not possible —
+;; the caller builds in this process, exactly as without the flag. The daemon runs an ordinary `bit build`, so
+;; the result (outputs, stamps, Bit.lock) is the same either way.
+fn via_daemon(p: project::Project, o: build::BuildOpts, use_lock: bool, sel: string) -> int is
+    if !flags::daemon() || flags::worker() is return -1 end
+    let cmd: string = "build" + build::cli_flags(o, use_lock) + (if sel != "" then " -p " + util::sq(sel) else "")
+    return daemon::build_via(project::root_of(p), cmd, workspace::watch_roots(p), incr::forced(), build::opts_verbose(o))
+end
+
 pub fn build(release: bool, debug: bool, verbose: bool, target: string, platform: string, emit: string,
              sign: string, use_lock: bool) -> int is
     let p: project::Project = project::load_here()
     if !project::is_loaded(p) is return no_project() end
     let o: build::BuildOpts = effective_opts(p, release, debug, verbose, target, platform, emit, sign)
+    let drc: int = via_daemon(p, o, use_lock, member_selection(p))
+    if drc >= 0 is return drc end
     if workspace::is_workspace(p) is
         return workspace::build_all(p, o, use_lock, member_selection(p))
     end
@@ -93,6 +106,10 @@ pub fn run(release: bool, debug: bool, verbose: bool, target: string, platform: 
         end
     end
     let o: build::BuildOpts = build::opts_with_targets(effective_opts(p, release, debug, verbose, target, platform, "", ""), false, false, false, flags::bin())
+    ;; `bit run --daemon`: the daemon builds (in the background, in parallel), this process runs the result
+    let drc: int = via_daemon(p0, o, use_lock, member_selection(p0))
+    if drc > 0 is return drc end
+    if drc == 0 is return build::run_project(p, o, args, true) end
     if features::activate(p, flags::features(), flags::no_default(), flags::all_features(), verbose) != 0 is return 1 end
     if workflow::ensure_deps(p, verbose, build::opts_release(o), use_lock, false) != 0 is
         ui::fail("some dependencies could not be installed")
@@ -176,7 +193,8 @@ pub fn auto(verbose: bool, release: bool, target: string, platform: string) -> i
         end
     end
 
-    let rc: int = if workspace::is_workspace(p) then workspace::build_all(p, o, true, member_selection(p)) else pipeline::build_one(p, o, true, false)
+    let drc: int = via_daemon(p, o, true, member_selection(p))
+    let rc: int = if drc >= 0 then drc else if workspace::is_workspace(p) then workspace::build_all(p, o, true, member_selection(p)) else pipeline::build_one(p, o, true, false)
     if rc != 0 is return 1 end
 
     let after: string = project::get(p, "default-build", "after", "")
