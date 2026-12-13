@@ -28,3 +28,9 @@ pub fn features_for(p: project::Project, workspace: bool) -> [string] is
     end
     return out
 end
+
+;; bit 0.5 — `--daemon` (optional background daemon, see daemon.h#)
+pub fn daemon() -> bool is return env_get("BIT_DAEMON") == "1" end                ;; the user asked for the daemon
+pub fn worker() -> bool is return env_get("BIT_DAEMON_WORKER") == "1" end         ;; this process IS a build the daemon runs
+pub fn parallel() -> bool is return env_get("BIT_PARALLEL") == "1" end            ;; independent workspace members build at once
+pub fn deps_ready() -> bool is return env_get("BIT_DEPS_READY") == "1" end        ;; the parent already installed the dependencies
