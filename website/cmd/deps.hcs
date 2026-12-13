@@ -74,7 +74,7 @@ fun compat_notes(entry, doc, libs) -> List<Note> [
         notes.push(Note("ok", "Needs the H# toolchain " + js_str(ed, "toolchain") + " or newer (`h# --version`)."))
     ]
     if js_str(ed, "edition") != "" [
-        notes.push(Note("ok", "Edition " + js_str(ed, "edition") + " (files without `using: <year>` use it)."))
+        notes.push(Note("ok", "Edition " + js_str(ed, "edition") + " (files without `using \"<year>\"` use it)."))
     ]
     let link = js_str(build, "link")
     if link != "" and link != "static" [
@@ -117,10 +117,7 @@ fun ub_should_stop(ctx) -> Bool [
 async fun ub_worker(ctx, lib, idx) [
     let gh = parse_github(lib.target)
     if not is_null(gh) [
-        let ref = lib.rev
-        if ref == "" [
-            ref = gh.ref
-        ]
+        let ref = gh.ref
         if ref == "" [
             ref = "HEAD"
         ]
