@@ -40,6 +40,11 @@ fun link_out(href: Str, cls: Str, kids) [
     end ha("a", ["class", cls, "href", href, "target", "_blank", "rel", "noopener"], kids)
 ]
 
+!! Odnosnik zewnetrzny (target=_blank) z adresem przepuszczonym przez safe_url.
+fun gh_blank(url: Str, cls: Str, kids) [
+    end ha("a", ["class", cls, "href", safe_url(url), "target", "_blank", "rel", "noopener"], kids)
+]
+
 fun clear_el(e) [
     e.replaceChildren()
 ]
