@@ -79,7 +79,22 @@ fun lb_render(shares, stale_age: Int) [
     let nodes = []
     let brand = brand_for(top.name)
     if not is_null(brand) [
-        let icon = ha("img", ["class", "lang-badge-icon", "src", brand.icon, "alt", "", "width", "36", "height", "36", "decoding", "async", "referrerpolicy", "no-referrer"], [])
+        let icon = ha("img", [
+            "class",
+            "lang-badge-icon",
+            "src",
+            brand.icon,
+            "alt",
+            "",
+            "width",
+            "36",
+            "height",
+            "36",
+            "decoding",
+            "async",
+            "referrerpolicy",
+            "no-referrer"
+        ], [])
         icon.hks_fallback = brand.fallback
         icon.addEventListener("error", on_brand_icon_error)
         nodes.push(h("div", "lang-badge is-" + brand.id, [
