@@ -16,9 +16,6 @@ include <../cmd/highlight>
 include <../cmd/markdown>
 include <../cmd/codeblocks>
 include <../cmd/deps>
-include <../cmd/diff>
-include <../cmd/verify>
-include <../cmd/versions>
 include <../cmd/source>
 include <../cmd/apidoc>
 include <../cmd/getapp>
@@ -33,16 +30,12 @@ fun main() [
     js_set(api, "dependencies_of", dependencies_of)
     js_set(api, "classify_dep", classify_dep)
     js_set(api, "compat_notes", compat_notes)
-    js_set(api, "manifest_changes", manifest_changes)
-    js_set(api, "diff_lines", diff_lines)
     js_set(api, "breakdown_from_files", breakdown_from_files)
     js_set(api, "extension_of", extension_of)
     js_set(api, "parse_hsharp", parse_hsharp)
     js_set(api, "parse_hackerscript", parse_hackerscript)
     js_set(api, "parse_hackerlang", parse_hackerlang)
     js_set(api, "parse_api_file", parse_api_file)
-    js_set(api, "combine_checksum", combine_checksum)
-    js_set(api, "untag", untag)
     js_set(api, "parse_github", parse_github)
     js_set(api, "repo_path", repo_path)
     js_set(api, "raw_url", raw_url)
@@ -66,7 +59,6 @@ fun main() [
     js_set(api, "APP_IOS_URL", APP_IOS_URL)
     js_set(api, "HACKEROS_COMMAND", HACKEROS_COMMAND)
     js_set(api, "Repo", Repo)
-    js_set(api, "sha256_str", sha256_str)
     js_set(api, "json_parse", json_parse)
     js_set(api, "json_str", json_str)
     js_set(api, "is_null", is_null)
@@ -85,9 +77,6 @@ fun main() [
     js_set(api, "qs_get", qs_get)
     js_set(api, "qs_build", qs_build)
     js_set(api, "fixed", fixed)
-    js_set(api, "compare_bytes", compare_bytes)
-    js_set(api, "fmt_date", fmt_date)
-    js_set(api, "url_with_ref", url_with_ref)
     js_set(api, "ls_set", ls_set)
     js_set(api, "ls_get", ls_get)
     js_set(api, "ls_remove", ls_remove)
