@@ -1,6 +1,6 @@
 [package]
 -> name        => bit-io-desktop
--> version     => 0.1.0
+-> version     => 0.5.0
 -> description => The bit.io package browser for the HackerOS desktop - H# + the gui library (HackerScript) through hlib.
 -> authors     => ["HackerOS Team <hackeros068@gmail.com>"]
 -> license     => Apache-2.0
