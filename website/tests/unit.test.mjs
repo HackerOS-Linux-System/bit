@@ -1,7 +1,7 @@
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +12,7 @@ const HACKERC = process.env.HACKERC || "hackerc";
 let b; // window.bitio
 let win;
 
-before(async () => {
+before(() => {
   const out = mkdtempSync(join(tmpdir(), "bitio-probe-"));
   const res = spawnSync(HACKERC, ["website", "probe.hcs", "-o", out], { cwd: here, encoding: "utf8" });
   const log = `${res.stdout}${res.stderr}`;
@@ -24,11 +24,6 @@ before(async () => {
   win.TextEncoder = TextEncoder;
   win.TextDecoder = TextDecoder;
   win.crypto.subtle || Object.defineProperty(win, "crypto", { value: globalThis.crypto });
-  // app.js odpala main() od razu tylko gdy dokument nie jest juz w stanie "loading"; w przeciwnym razie czeka na
-  // DOMContentLoaded. jsdom konczy parsowanie asynchronicznie, wiec bez tego `window.bitio` nie istnieje w momencie asercji.
-  if (win.document.readyState === "loading") {
-    await new Promise((resolve) => win.document.addEventListener("DOMContentLoaded", resolve, { once: true }));
-  }
   win.eval(readFileSync(join(out, "app.js"), "utf8"));
   b = win.bitio;
   assert.ok(b && typeof b.parse_hk === "function", "probe loaded");
@@ -49,7 +44,7 @@ test("parseLenient tolerates trailing commas but not inside strings", () => {
   assert.deepEqual(plain(b.parse_lenient('{"a": [1, 2,], "b": "x,}",}')), { a: [1, 2], b: "x,}" });
 });
 
-test("dependenciesOf / classifyDep", () => {
+test("dependenciesOf / classifyDep / manifestChanges", () => {
   const a = b.parse_hk("[package]\n-> version => 1.0.0\n[dependencies]\n-> tui => *\n-> old => *\n");
   const c = b.parse_hk("[package]\n-> version => 1.1.0\n[dependencies]\n-> tui => rev v2\n-> x => git https://github.com/u/x v1\n");
   const deps = plain(b.dependencies_of(c));
@@ -57,6 +52,23 @@ test("dependenciesOf / classifyDep", () => {
   const libs = [{ name: "tui" }];
   assert.equal(b.classify_dep(deps[0], libs).kind, "index");
   assert.equal(b.classify_dep(deps[1], libs).kind, "git");
+  const ch = plain(b.manifest_changes(a, c));
+  assert.ok(ch.includes("version 1.0.0 → 1.1.0"));
+  assert.ok(ch.some((x) => x.startsWith("~ dependency tui")));
+  assert.ok(ch.some((x) => x.startsWith("+ dependency x")));
+  assert.ok(ch.some((x) => x.startsWith("− dependency old")));
+});
+
+test("diffLines keeps changes with context and collapses the rest", () => {
+  const a = Array.from({ length: 20 }, (_, i) => `l${i}`);
+  const c = [...a];
+  c[10] = "changed";
+  const d = plain(b.diff_lines(a, c, 1));
+  assert.deepEqual(d.map((x) => x.t), [" ", "-", "+", " "]);
+  assert.ok(d.some((x) => x.t === "-" && x.s === "l10"));
+  assert.ok(d.some((x) => x.t === "+" && x.s === "changed"));
+  assert.ok(d.length < 10);
+  assert.equal(b.diff_lines(new Array(2000).fill("x"), [], 2), null);
 });
 
 test("language detection covers .hk .hcs .h# .hl", () => {
@@ -85,6 +97,24 @@ test("parseHsharp extracts the public API of real H# sources", () => {
   assert.equal(st[0].kind, "struct");
   assert.deepEqual(st[0].members, ["pub a: int", "pub b: string"]);
   assert.equal(st[0].doc, "A thing.");
+});
+
+test("combineChecksum equals bit's real directory checksum", async (t) => {
+  if (spawnSync("sha256sum", ["--version"]).status !== 0) return t.skip("sha256sum not available");
+  const dir = mkdtempSync(join(tmpdir(), "bitsum-"));
+  const files = { "Bit.hk": "[package]\n-> name => x\n", "src/main.h#": "fn main() is end\n", "src/Zed.h#": "z", ".hidden": "h", "a b.txt": "spaces", "lib/ü.h#": "utf8" };
+  for (const [p, c] of Object.entries(files)) {
+    mkdirSync(join(dir, dirname(p)), { recursive: true });
+    writeFileSync(join(dir, p), c);
+  }
+  const expected = execFileSync(
+    "bash",
+    ["-c", "cd \"$1\" && find . -type f -not -path './.git/*' -not -path './.bit/*' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum 2>/dev/null | sha256sum | cut -d' ' -f1", "_", dir],
+    { encoding: "utf8" },
+  ).trim();
+  const hashes = [];
+  for (const [p, c] of Object.entries(files)) hashes.push({ path: p, hex: await b.sha256_str(c) });
+  assert.equal(await b.combine_checksum(hashes), expected);
 });
 
 test("parseGithub understands repositories and sub-directories (libhammer, blue-api)", () => {
@@ -244,9 +274,9 @@ test("API parser: H# methods in impl blocks and /// docs", () => {
   assert.equal(b.parse_api_file(": a def\ndone", "a.hl")[0].name, "a");
 });
 
-test("app downloads point at the v0.3 release assets; HackerOS gets the unpack command", () => {
-  assert.equal(b.APP_ANDROID_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.3/bit-io-android-app.apk");
-  assert.equal(b.APP_IOS_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.3/bit-io-ios-app.ipa");
+test("app downloads point at the v0.5 release assets; HackerOS gets the unpack command", () => {
+  assert.equal(b.APP_ANDROID_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-android-app.apk");
+  assert.equal(b.APP_IOS_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-ios-app.ipa");
   assert.equal(b.HACKEROS_COMMAND, "hacker unpack bit-app");
 });
 
