@@ -1,21 +1,5 @@
 const REPO_URL = "https://github.com/HackerOS-Linux-System/bit"
 
-fun meta_tag(name: Str, content: Str) [
-    let m = ha("meta", ["name", name, "content", content], [])
-    document.head.append(m)
-    end m
-]
-
-!! <head> ustawiany w czasie dzialania (kompilator nie wspiera bloku head { }).
-fun head_setup(title: Str, desc: Str) [
-    document.documentElement.setAttribute("lang", "en")
-    document.documentElement.setAttribute("data-theme", "light")
-    document.title = title
-    meta_tag("description", desc)
-    meta_tag("theme-color", "#ec4899")
-    document.head.append(ha("link", ["rel", "icon", "href", "images/icon.png", "type", "image/png"], []))
-]
-
 fun nav_item(href: Str, label: Str, active: Bool, settings: Bool) [
     let a = ha("a", ["href", href], [label])
     if active [
@@ -40,7 +24,9 @@ fun build_header(active: Str) [
         "bit.io"
     ])
     let toggle = ha("button", ["class", "icon-btn", "data-theme-toggle", "", "aria-label", "Toggle dark mode", "title", "Toggle dark mode"], ["◐"])
-    end h("header", "nav", [h("div", "wrap", [brand, links, h("span", "grow", []), toggle])])
+    end h("header", "nav", [
+        h("div", "wrap", [brand, links, h("span", "grow", []), toggle])
+    ])
 ]
 
 fun build_footer(with_settings: Bool) [
