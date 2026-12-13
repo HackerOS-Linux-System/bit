@@ -22,7 +22,7 @@ mod screens
 ;; needed, waits for events and returns the messages), react to the messages, and build a new tree only
 ;; when something changed.
 
-const VERSION: string = "0.1.0"
+const VERSION: string = "0.5.0"
 const WIN_W: int = 1180
 const WIN_H: int = 780
 const TICK_SLOW: int = 500
