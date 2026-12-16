@@ -41,6 +41,12 @@ function M.script_dir()
   return src:match("^(.*)/[^/]*$") or "."
 end
 
+-- The index is not part of this repository: download it when it is missing.
+function M.ensure_index(file)
+  if M.file_exists(file) or not file:match("index/repository%.json$") then return end
+  M.run("bash " .. M.sq(M.script_dir() .. "/fetch-index.sh") .. " " .. M.sq(file))
+end
+
 -- ── CI output ────────────────────────────────────────────────────────────────
 
 function M.group(title) io.write("::group::" .. title .. "\n") end
@@ -318,6 +324,8 @@ end
 
 -- Environment that keeps a bit run hermetic and pointed at *this* index.
 function M.bit_env(workdir, index_file)
+  -- bit runs after a `cd` into the package, so the path must be absolute
+  if index_file:sub(1, 1) ~= "/" then index_file = (os.getenv("PWD") or M.capture("pwd")) .. "/" .. index_file end
   return "BIT_HOME=" .. M.sq(workdir .. "/libs") .. " BIT_DIR=" .. M.sq(workdir .. "/state") ..
          " BIT_INDEX_FILE=" .. M.sq(index_file) .. " NO_COLOR=1 "
 end
@@ -366,6 +374,12 @@ function M.pick_candidates(opts, head)
     return out, "requested packages"
   end
   if opts.all then return head, "whole index" end
+
+  -- an index that git does not track (it lives in the bit.io repository) has no earlier
+  -- revision here: nothing counts as changed, rather than everything
+  if M.capture("git ls-files -- " .. M.sq(opts.index)) == "" then
+    return {}, "the index is maintained in bit.io - use --all or --packages"
+  end
 
   local base_ref = opts.base
   local base_cmd = M.index_at(base_ref)
