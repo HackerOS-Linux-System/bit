@@ -217,6 +217,7 @@ local function seed_dest(platform)
 end
 
 local function sync_seed(platform)
+  C.ensure_index(P.index)
   if not C.file_exists(P.index) then fail("missing " .. P.index) end
   -- the apps tolerate trailing commas, but warn so the index gets fixed
   local ok = C.run("jq -e '.libraries | type == \"array\" and length > 0' " .. sq(P.index) .. " >/dev/null 2>&1")
@@ -331,6 +332,7 @@ local REQUIRED = {
 }
 
 local function cmd_check()
+  C.ensure_index(P.index)
   C.group("Phone app layout")
   local problems = 0
   for _, rel in ipairs(REQUIRED) do
