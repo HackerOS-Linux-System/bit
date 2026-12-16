@@ -14,6 +14,8 @@ on:
       - "index/**"
       - "images/**"
       - ".github/workflows/build-website.yml"
+  schedule:
+    - cron: "37 3 * * *"          # daily: pick up changes of the index (bit.io repository)
   workflow_dispatch:
 
 permissions:
