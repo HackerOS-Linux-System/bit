@@ -44,6 +44,7 @@ do
   end
 end
 
+C.ensure_index(opts.index)
 if not C.file_exists(opts.index) then
   C.error("index file not found: " .. opts.index)
   os.exit(2)
