@@ -78,6 +78,7 @@ if ! "$HACKERC" build cmd/sw.hcs -o "$OUT/sw.js" >"$TMP/sw.log" 2>&1 || grep -Eq
 fi
 echo "built sw.js ($(wc -c <"$OUT/sw.js") B)"
 # ten sam indeks co czyta `bit` - kopia z tej samej domeny
+bash ../scripts/fetch-index.sh
 cp ../index/repository.json "$OUT/repository.json"
 # obrazki z korzenia repozytorium
 mkdir -p "$OUT/images"
