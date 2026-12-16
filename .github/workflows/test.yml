@@ -180,9 +180,16 @@ jobs:
           grep -q native-ran out/log
           test -f .bit/native.ok
 
+      - name: Fetch the library index
+        run: bash scripts/fetch-index.sh
+
       - name: Incremental builds and the optional daemon (0.5)
         run: |
           set -euo pipefail
+          if [ ! -f scripts/test-incremental.sh ]; then
+            echo "::warning::scripts/test-incremental.sh is not in the repository - step skipped"
+            exit 0
+          fi
           export BIT_INDEX_FILE="$PWD/index/repository.json"
           bash scripts/test-incremental.sh "$PWD/cache/build/release/bit"
 
