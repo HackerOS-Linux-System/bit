@@ -209,6 +209,7 @@ end
 -- app/desktop/.gitignore lists the copies.
 
 local function cmd_sync()
+  C.ensure_index(P.index)
   if not C.file_exists(P.index) then fail("missing " .. P.index) end
   if not C.file_exists(P.icon) then fail("missing " .. P.icon) end
   C.group("Copy the index snapshot and the icon into app/desktop/data")
@@ -256,6 +257,7 @@ local REQUIRED = {
 }
 
 local function cmd_check()
+  C.ensure_index(P.index)
   local problems = 0
   local function bad(msg) C.error(msg); problems = problems + 1 end
 
