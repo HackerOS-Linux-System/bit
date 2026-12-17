@@ -1,133 +1,128 @@
-#!/usr/bin/env lua
--- scripts/validate-index.lua
---
--- Pin policy for index/repository.json (used by build-website.yml and test.yml):
---
---   * an entry that is NEW (not in the base revision) or whose `target` CHANGED
---     must carry a `rev` that is immutable: a version tag (v1.2.3 / 1.2) or a
---     full 40-character commit id. A branch name is not a pin.
---   * a tag `rev` must exist in the repository (git ls-remote), unless --offline.
---   * `checksum`, when present, must look like sha256:<64 hex> (or 64 hex).
---   * entries that were already in the index without a pin are grandfathered:
---     they only produce a warning (use --strict to make that an error).
---
---   lua scripts/validate-index.lua [--base <git-ref>] [--index file] [--strict] [--offline]
---
--- Environment: BASE_SHA, INDEX_FILE.   Exit code: 0 = ok, 1 = policy violated.
+import "host" for Host
+import "common" for C
 
-package.path = (arg[0]:match("^(.*)/[^/]*$") or ".") .. "/?.lua;" .. package.path
-local C = require("common")
-
-local opts = {
-  base = os.getenv("BASE_SHA") or "",
-  index = os.getenv("INDEX_FILE") or "index/repository.json",
-  strict = false,
-  offline = false,
+var Usage = "usage: validate-index.wren [--base <git-ref>] [--index file] [--strict] [--offline]"
+var Opts = {
+  "base": C.env("BASE_SHA", ""),
+  "index": C.env("INDEX_FILE", "index/repository.json"),
+  "strict": false,
+  "offline": false
 }
 
-do
-  local i = 1
-  while i <= #arg do
-    local a = arg[i]
-    if a == "--base" then i = i + 1; opts.base = arg[i] or ""
-    elseif a == "--index" then i = i + 1; opts.index = arg[i]
-    elseif a == "--strict" then opts.strict = true
-    elseif a == "--offline" then opts.offline = true
-    elseif a == "-h" or a == "--help" then
-      print("usage: validate-index.lua [--base <git-ref>] [--index file] [--strict] [--offline]")
-      os.exit(0)
-    else
-      io.stderr:write("unknown option: " .. tostring(a) .. "\n")
-      os.exit(2)
-    end
-    i = i + 1
-  end
-end
+var Args = Host.args
+var I = 0
+while (I < Args.count) {
+  var a = Args[I]
+  if (a == "--base" || a == "--index") {
+    I = I + 1
+    var value = I < Args.count ? Args[I] : ""
+    Opts[C.sub(a, 2)] = value
+  } else if (a == "--strict") {
+    Opts["strict"] = true
+  } else if (a == "--offline") {
+    Opts["offline"] = true
+  } else if (a == "-h" || a == "--help") {
+    System.print(Usage)
+    Host.exit(0)
+  } else {
+    Host.err("unknown option: %(a)\n")
+    Host.exit(2)
+  }
+  I = I + 1
+}
 
-C.ensure_index(opts.index)
-if not C.file_exists(opts.index) then
-  C.error("index file not found: " .. opts.index)
-  os.exit(2)
-end
+C.ensureIndex(Opts["index"])
+if (!C.fileExists(Opts["index"])) {
+  C.error("index file not found: " + Opts["index"])
+  Host.exit(2)
+}
 
-local head = C.read_index({ file = opts.index })
-if #head == 0 then
-  C.error(opts.index .. " has no libraries (or is not valid JSON)")
-  os.exit(2)
-end
+var Head = C.readIndex({"file": Opts["index"]})
+if (Head.count == 0) {
+  C.error(Opts["index"] + " has no libraries (or is not valid JSON)")
+  Host.exit(2)
+}
 
--- the base revision: entries there are "existing"
-local base_cmd = C.index_at(opts.base)
-if not base_cmd then base_cmd = C.index_at("HEAD~1") end
-local before = base_cmd and C.index_by_name(C.read_index({ cmd = base_cmd })) or nil
+// the base revision: entries there are "existing"
+var BaseCmd = C.indexAt(Opts["base"]) || C.indexAt("HEAD~1")
+var Before = BaseCmd == null ? null : C.indexByName(C.readIndex({"cmd": BaseCmd}))
 
-local function is_tag(rev)
-  return rev:match("^[vV]?%d+%.%d+[%w%.%-%+]*$") ~= nil
-end
+class Policy {
+  static init() {
+    __errors = 0
+    __warnings = 0
+    __rows = []
+  }
+  static errors { __errors }
+  static warnings { __warnings }
+  static rows { __rows }
 
-local function is_full_commit(rev)
-  return rev:match("^%x+$") ~= nil and #rev == 40
-end
+  static fail(name, msg) {
+    __errors = __errors + 1
+    C.error("index: %(name): %(msg)")
+    __rows.add("| ❌ | `%(name)` | %(msg) |")
+  }
+  static warn(name, msg) {
+    __warnings = __warnings + 1
+    C.warning("index: %(name): %(msg)")
+    __rows.add("| ⚠️ | `%(name)` | %(msg) |")
+  }
 
-local function tag_exists(url, tag)
-  local out = C.capture("GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs " .. C.sq(url) ..
-                        " " .. C.sq("refs/tags/" .. tag))
-  return out ~= ""
-end
+  static isTag(rev) {
+    var s = (rev.startsWith("v") || rev.startsWith("V")) ? C.sub(rev, 1) : rev
+    var parts = s.split(".")
+    if (parts.count < 2 || parts[0] == "" || !parts[0].bytes.all {|b| C.isDigit(b) }) return false
+    var rest = parts[1..-1].join(".")
+    if (rest == "" || !C.isDigit(rest.bytes[0])) return false
+    return rest.bytes.all {|b| C.isAlnum(b) || b == 46 || b == 45 || b == 43 }   // . - +
+  }
+  static isFullCommit(rev) { rev.bytes.count == 40 && C.isHex(rev) }
 
-local errors, warnings = 0, 0
-local rows = {}
+  static tagExists(url, tag) {
+    var out = C.capture("GIT_TERMINAL_PROMPT=0 git ls-remote --tags --refs " + C.sq(url) + " " + C.sq("refs/tags/" + tag))
+    return out != ""
+  }
+}
+Policy.init()
 
-local function fail(name, msg)
-  errors = errors + 1
-  C.error("index: " .. name .. ": " .. msg)
-  rows[#rows + 1] = ("| ❌ | `%s` | %s |"):format(name, msg)
-end
+for (e in Head) {
+  var name = e["name"]
+  var rev = e["rev"]
+  var old = Before == null ? null : Before[C.lower(name)]
+  // without a base revision there is nothing to compare with: legacy rules only
+  var enforced = Before != null && (old == null || old["target"] != e["target"])
 
-local function warn(name, msg)
-  warnings = warnings + 1
-  C.warning("index: " .. name .. ": " .. msg)
-  rows[#rows + 1] = ("| ⚠️ | `%s` | %s |"):format(name, msg)
-end
+  if (e["checksum"] != "") {
+    var sum = e["checksum"].startsWith("sha256:") ? C.sub(e["checksum"], 7) : e["checksum"]
+    if (!(sum.bytes.count == 64 && C.isHex(sum))) Policy.fail(name, "`checksum` must be sha256:<64 hex characters>")
+  }
 
-for _, e in ipairs(head) do
-  local old = before and before[e.name:lower()] or nil
-  local enforced = (before ~= nil) and (old == nil or old.target ~= e.target)
-  if before == nil then enforced = false end          -- nothing to compare with: legacy rules only
+  if (rev == "") {
+    if (enforced) {
+      Policy.fail(name, (old == null ? "new entry" : "changed target") +
+                  " needs a pinned `rev` (a version tag such as v1.0.0, or a full commit id)")
+    } else if (Opts["strict"]) {
+      Policy.fail(name, "no pinned `rev` (--strict)")
+    } else {
+      Policy.warn(name, "no pinned `rev` (grandfathered — pin it when you next touch the entry)")
+    }
+  } else if (!(Policy.isTag(rev) || Policy.isFullCommit(rev))) {
+    var msg = "`rev` = '%(rev)' is not a pin: use a version tag (v1.2.3) or a full 40-character commit id, not a branch"
+    if (enforced || Opts["strict"]) {
+      Policy.fail(name, msg)
+    } else {
+      Policy.warn(name, msg)
+    }
+  } else if (Policy.isTag(rev) && !Opts["offline"] && (enforced || Opts["strict"])) {
+    var url = C.resolveTarget(e)["url"]      // `.../tree/<ref>/<dir>` entries: the repository itself
+    if (!Policy.tagExists(url, rev)) Policy.fail(name, "tag '%(rev)' does not exist in %(url)")
+  }
+}
 
-  if e.checksum ~= "" then
-    local sum = e.checksum:gsub("^sha256:", "")
-    if not (sum:match("^%x+$") and #sum == 64) then
-      fail(e.name, "`checksum` must be sha256:<64 hex characters>")
-    end
-  end
-
-  if e.rev == "" then
-    if enforced then
-      fail(e.name, (old == nil and "new entry" or "changed target") ..
-           " needs a pinned `rev` (a version tag such as v1.0.0, or a full commit id)")
-    elseif opts.strict then
-      fail(e.name, "no pinned `rev` (--strict)")
-    else
-      warn(e.name, "no pinned `rev` (grandfathered — pin it when you next touch the entry)")
-    end
-  else
-    if not (is_tag(e.rev) or is_full_commit(e.rev)) then
-      local msg = "`rev` = '" .. e.rev .. "' is not a pin: use a version tag (v1.2.3) or a full 40-character commit id, not a branch"
-      if enforced or opts.strict then fail(e.name, msg) else warn(e.name, msg) end
-    elseif is_tag(e.rev) and not opts.offline and (enforced or opts.strict) then
-      local repo_url = C.resolve_target(e).url      -- `.../tree/<ref>/<dir>` entries: the repository itself
-      if not tag_exists(repo_url, e.rev) then
-        fail(e.name, "tag '" .. e.rev .. "' does not exist in " .. repo_url)
-      end
-    end
-  end
-end
-
-local checked = before and "new/changed entries must be pinned" or "no base revision — legacy rules only"
-print(("index: %d entries, %d error(s), %d warning(s) (%s)"):format(#head, errors, warnings, checked))
-if #rows > 0 then
-  C.summary("### index pin policy\n\n| | entry | problem |\n|---|---|---|\n" .. table.concat(rows, "\n") ..
-            ("\n\n%d error(s), %d warning(s)."):format(errors, warnings))
-end
-os.exit(errors > 0 and 1 or 0)
+var Checked = Before != null ? "new/changed entries must be pinned" : "no base revision — legacy rules only"
+System.print("index: %(Head.count) entries, %(Policy.errors) error(s), %(Policy.warnings) warning(s) (%(Checked))")
+if (Policy.rows.count > 0) {
+  C.summary("### index pin policy\n\n| | entry | problem |\n|---|---|---|\n" + Policy.rows.join("\n") +
+            "\n\n%(Policy.errors) error(s), %(Policy.warnings) warning(s).")
+}
+Host.exit(Policy.errors > 0 ? 1 : 0)
