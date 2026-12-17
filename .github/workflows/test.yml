@@ -27,38 +27,26 @@ concurrency:
 
 jobs:
   scripts:
-    name: CI scripts (Lua + shell)
+    name: CI scripts (Wren + shell)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Install lua and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 jq
+      - name: Install jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
       - name: Syntax
         run: |
           set -e
-          for f in scripts/*.lua; do luac5.4 -p "$f" && echo "ok  $f"; done
+          bash scripts/wren.sh --check scripts/*.wren
           for f in scripts/*.sh; do bash -n "$f" && echo "ok  $f"; done
       - name: Index pin policy on this checkout
         env:
           BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
-        run: lua5.4 scripts/validate-index.lua --offline
+        run: bash scripts/wren.sh scripts/validate-index.wren --offline
 
-      - name: The Lua helpers read the real index
-        run: |
-          set -e
-          lua5.4 - <<'LUA'
-          package.path = "scripts/?.lua;" .. package.path
-          local C = require("common")
-          local idx = C.read_index({ file = "index/repository.json" })
-          assert(#idx > 0, "index is empty")
-          for _, e in ipairs(idx) do
-            assert(e.name ~= "" and e.target:match("^https://"), "bad entry: " .. e.name)
-          end
-          print(#idx .. " index entries parsed")
-          assert(C.sq("a'b") == "'a'\\''b'")
-          LUA
+      - name: The Wren helpers read the real index
+        run: bash scripts/wren.sh scripts/check-index.wren
 
   check:
     name: Type-check and smoke-test bit
