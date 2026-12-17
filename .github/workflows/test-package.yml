@@ -2,23 +2,31 @@ name: Test packages
 
 # Health check of the libraries listed in index/repository.json, with the
 # freshly built `bit`: clone → Bit.hk present → bit check → bit build → bit test.
-# The work is done by scripts/test-package.lua.
+# The work is done by scripts/test-package.wren.
 
 on:
   push:
     branches: [main]
     paths:
       - "index/repository.json"
-      - "scripts/test-package.lua"
-      - "scripts/common.lua"
+      - "scripts/test-package.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - "src/**"
       - "scripts/bootstrap-ci.sh"
       - ".github/workflows/test-package.yml"
   pull_request:
     paths:
       - "index/repository.json"
-      - "scripts/test-package.lua"
-      - "scripts/common.lua"
+      - "scripts/test-package.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - "src/**"
       - "scripts/bootstrap-ci.sh"
       - ".github/workflows/test-package.yml"
@@ -84,8 +92,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install lua and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 jq
+      - name: Install jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
 
       - name: Install H# and bit's libraries
         run: bash scripts/bootstrap-ci.sh
@@ -105,7 +113,7 @@ jobs:
             *)            echo "mode=--${{ github.event.inputs.scope || 'all' }}" >> "$GITHUB_OUTPUT"; echo "base=" >> "$GITHUB_OUTPUT" ;;
           esac
 
-      - name: Test the libraries (scripts/test-package.lua)
+      - name: Test the libraries (scripts/test-package.wren)
         env:
           BASE_SHA: ${{ steps.scope.outputs.base }}
           PACKAGES: ${{ github.event.inputs.packages }}
@@ -113,7 +121,7 @@ jobs:
           BIT_BIN: ${{ github.workspace }}/cache/build/release/bit
         run: |
           if [ -n "$PACKAGES" ]; then
-            lua5.4 scripts/test-package.lua
+            bash scripts/wren.sh scripts/test-package.wren
           else
-            lua5.4 scripts/test-package.lua ${{ steps.scope.outputs.mode }}
+            bash scripts/wren.sh scripts/test-package.wren ${{ steps.scope.outputs.mode }}
           fi
