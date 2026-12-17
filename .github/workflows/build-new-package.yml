@@ -2,23 +2,31 @@ name: Build new packages
 
 # When index/repository.json gets a new or changed library entry, fetch that
 # library and build it with the freshly built `bit` — exactly what a user runs.
-# The work is done by scripts/build-new-package.lua.
+# The work is done by scripts/build-new-package.wren.
 
 on:
   push:
     branches: [main]
     paths:
       - "index/repository.json"
-      - "scripts/build-new-package.lua"
-      - "scripts/common.lua"
+      - "scripts/build-new-package.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - "src/**"
       - "scripts/bootstrap-ci.sh"
       - ".github/workflows/build-new-package.yml"
   pull_request:
     paths:
       - "index/repository.json"
-      - "scripts/build-new-package.lua"
-      - "scripts/common.lua"
+      - "scripts/build-new-package.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - "src/**"
       - "scripts/bootstrap-ci.sh"
       - ".github/workflows/build-new-package.yml"
@@ -77,8 +85,8 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
 
-      - name: Install lua and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 jq
+      - name: Install jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
 
       # H# through install-utils.sh + install.sh of the H-Sharp repository,
       # then hk-parser, progress-bar, nidus and colors from bit.io.
@@ -101,14 +109,14 @@ jobs:
             echo "sha=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build the libraries (scripts/build-new-package.lua)
+      - name: Build the libraries (scripts/build-new-package.wren)
         env:
           BASE_SHA: ${{ steps.base.outputs.sha }}
           PACKAGES: ${{ github.event.inputs.packages }}
           BIT_BIN: ${{ github.workspace }}/cache/build/release/bit
         run: |
           if [ "${{ github.event.inputs.all }}" = "true" ]; then
-            lua5.4 scripts/build-new-package.lua --all
+            bash scripts/wren.sh scripts/build-new-package.wren --all
           else
-            lua5.4 scripts/build-new-package.lua
+            bash scripts/wren.sh scripts/build-new-package.wren
           fi
