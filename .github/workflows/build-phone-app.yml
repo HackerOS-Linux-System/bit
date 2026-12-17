@@ -3,7 +3,7 @@ name: Build phone app (Android)
 # The native bit.io phone app - Kotlin + Jetpack Compose, no WebView.
 #   app/phones/android   built here (ubuntu-latest) -> .apk + .aab
 #   app/phones/ios       built in build-phone-app-macos.yml (macos-latest) -> .ipa
-# The work is done by scripts/build-phone-app.lua.
+# The work is done by scripts/build-phone-app.wren.
 #
 # Optional repository secrets (without them the release is signed with the debug key):
 #   BIT_KEYSTORE_BASE64, BIT_KEYSTORE_PASSWORD, BIT_KEY_ALIAS, BIT_KEY_PASSWORD
@@ -19,16 +19,26 @@ on:
       - "index/repository.json"
       - "images/**"
       - "Bit.hk"
-      - "scripts/build-phone-app.lua"
-      - "scripts/common.lua"
+      - "scripts/build-phone-app.wren"
+      - "scripts/buildkit.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - ".github/workflows/build-phone-app.yml"
   pull_request:
     paths:
       - "app/phones/**"
       - "index/repository.json"
       - "images/**"
-      - "scripts/build-phone-app.lua"
-      - "scripts/common.lua"
+      - "scripts/build-phone-app.wren"
+      - "scripts/buildkit.wren"
+      - "scripts/common.wren"
+      - "scripts/wren.sh"
+      - "scripts/build-wren.sh"
+      - "scripts/wren/**"
+      - "scripts/fetch-index.sh"
       - ".github/workflows/build-phone-app.yml"
   workflow_dispatch:
     inputs:
@@ -50,12 +60,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install lua and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 jq
+      - name: Install jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
       - name: Syntax
-        run: luac5.4 -p scripts/build-phone-app.lua
+        run: bash scripts/wren.sh --check scripts/build-phone-app.wren scripts/buildkit.wren scripts/common.wren
       - name: Layout and no-WebView rule
-        run: lua5.4 scripts/build-phone-app.lua check
+        run: bash scripts/wren.sh scripts/build-phone-app.wren check
 
   android:
     name: Build Android (APK + AAB)
@@ -78,8 +88,8 @@ jobs:
         with:
           gradle-version: 8.10.2
 
-      - name: Install lua and jq
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq lua5.4 jq
+      - name: Install jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq jq
 
       - name: Version from the tag
         if: startsWith(github.ref, 'refs/tags/app-v')
@@ -97,7 +107,7 @@ jobs:
           set -euo pipefail
           flags=""
           if [ -n "$DEBUG_BUILD" ]; then flags="--debug"; fi
-          lua5.4 scripts/build-phone-app.lua android $flags
+          bash scripts/wren.sh scripts/build-phone-app.wren android $flags
 
       - name: Sanity-check the artifacts
         run: |
