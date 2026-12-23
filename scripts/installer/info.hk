@@ -1,4 +1,21 @@
-// curl
+[metadata]
+-> name    => bit
+-> version => 0.5
+-> authors => HackerOS Team
+-> license => see upstream
+-> tags    => "hackeros"
+-> bins.bit => "bin/bit"
 
-^> curl -L "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit" -o /usr/bin/bit
-^> chmod a+x /usr/bin/bit
+[description]
+-> summary => bit — menedżer pakietów języków HackerOS
+
+[specs]
+-> arch => x86_64
+
+[sandbox]
+-> disabled => true
+
+[recipe]
+-> manifest => "bit"
+-> upstream.n1 => "bit bit bin/bit"
+-> asset.n1 => "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit 518c29ce12a57bfdd0c1ed8637c7e4345adc366ee403538a5c71ad137ed910f1 bin/bit"
