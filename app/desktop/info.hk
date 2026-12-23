@@ -1,0 +1,18 @@
+[metadata]
+-> name    => bit-app
+-> version => 0.5.0
+-> authors => HackerOS Team
+-> license => see upstream
+-> tags    => "hackeros"
+
+[description]
+-> summary => bit.io app
+
+[specs]
+-> arch => any
+
+[sandbox]
+-> disabled => true
+
+[recipe]
+-> unavailable => "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-desktop af5be9b195ddf7d0798fa40088c38211f2d3770c9203dc55bc38e733a804f833 bin/bit-io-desktop"
