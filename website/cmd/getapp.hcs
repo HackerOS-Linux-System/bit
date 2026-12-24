@@ -2,7 +2,7 @@ const APP_ANDROID_URL = "https://github.com/HackerOS-Linux-System/bit/releases/d
 const APP_ANDROID_FILE = "bit-io-android-app.apk"
 const APP_IOS_URL = "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-ios-app.ipa"
 const APP_IOS_FILE = "bit-io-ios-app.ipa"
-const HACKEROS_COMMAND = "hacker unpack bit-app"
+const HACKEROS_COMMAND = "hpm install bit-app"
 
 let app_dialog = null
 let app_body = null
