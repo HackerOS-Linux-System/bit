@@ -576,3 +576,10 @@ storage, fetch, canvas) come from the `wasm` library:
 - Biblioteka zainstalowana bez kompilatora jest dobudowywana przy następnym `bit` (wcześniej: „already installed” i brak `.hlib`).
 - Biblioteki HackerScript są przed spakowaniem spłaszczane (`include <x>` wklejane w miejscu) i budowane z `--name`.
 - `bit hlib [list|inspect|verify|build|path] [nazwa|plik.hlib]` — podgląd i naprawa archiwów `.hlib`.
+
+## HackerScript na Androida
+
+`bit init <nazwa> --lang android`, potem `bit build`, `bit check`, `bit run`.
+Projekt rozpoznawany jest po sekcji `[android]` w `Bit.hk` albo katalogu `app/src/main/hcs`.
+`bit` deleguje do `hackerc`, który zarządza Gradle (HackerScript `docs/ANDROID.md`).
+Zależności Maven wpisuje się w `[android-dependencies]`.
