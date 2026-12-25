@@ -35,13 +35,14 @@ end
 fn sections_all() -> [string] is
     return ["package", "project", "layout", "build", "default-build", "lib", "edition", "directories",
             "workspace", "hooks", "native-sources", "dependencies", "dev-dependencies",
-            "build-dependencies", "system-dependencies", "commands", "features", "prebuilt", "pack"]
+            "build-dependencies", "system-dependencies", "commands", "features", "prebuilt", "pack",
+            "android", "android-dependencies"]
 end
 
 ;; Sections whose keys are chosen by the user (dependency names, command names, feature names).
 fn section_is_free(s: string) -> bool is
     return s == "dependencies" || s == "dev-dependencies" || s == "build-dependencies" ||
-           s == "system-dependencies" || s == "commands" || s == "features"
+           s == "system-dependencies" || s == "commands" || s == "features" || s == "android-dependencies"
 end
 
 ;; Keys bit reads in a fixed section ([] for free / unknown sections).
@@ -62,6 +63,9 @@ fn section_keys(s: string) -> [string] is
         return ["profile", "emit", "target", "platform", "wasm", "jar", "library", "run", "args", "before", "after"]
     end
     if s == "lib" is return ["output"] end
+    if s == "android" is
+        return ["application-id", "min-sdk", "compile-sdk", "target-sdk", "version-code", "gradle", "agp", "kotlin", "compose"]
+    end
     if s == "edition" is return ["edition", "toolchain"] end
     if s == "directories" is return ["file", "before-build"] end
     if s == "workspace" is return ["members", "mode", "exclude"] end
