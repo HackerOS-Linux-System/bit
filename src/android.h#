@@ -1,0 +1,83 @@
+mod util
+mod ui
+mod project
+mod build
+
+;; ── HackerScript na Androida ─────────────────────────────────────────────────
+;; Projekt z sekcją [android] w Bit.hk (albo z app/src/main/hcs). bit tylko deleguje:
+;; konfigurację Gradle, pobieranie Gradle i tłumaczenie .hcs robi `hackerc`.
+
+pub fn is_android(p: project::Project) -> bool is
+    if project::has_section(p, "android") is return true end
+    return dir_exists(project::root_of(p) + "/app/src/main/hcs")
+end
+
+fn compiler() -> string is
+    let c: string = build::tool_for("hackerscript")
+    if c == "" is
+        ui::fail("HackerScript toolchain not found")
+        ui::note(build::missing_tool_hint("hackerscript"))
+    end
+    return c
+end
+
+;; pierwszy plik .hcs w app/src/main/hcs ("" gdy brak)
+fn first_source(p: project::Project) -> string is
+    let dir: string = project::root_of(p) + "/app/src/main/hcs"
+    return string_trim(util::capture("find " + util::sq(dir) + " -name '*.hcs' 2>/dev/null | sort | head -1"))
+end
+
+pub fn build_app(p: project::Project, release: bool, verbose: bool) -> int is
+    let hc: string = compiler()
+    if hc == "" is return 1 end
+    let src: string = first_source(p)
+    if src == "" is
+        ui::fail("Android: no .hcs files in app/src/main/hcs")
+        return 1
+    end
+    if build::run_hook(p, "pre-build", verbose) != 0 is return 1 end
+    let flag: string = if release then " --release" else ""
+    let rc: int = build::shell_in_root(p, util::sq(hc) + " build " + util::sq(src) + flag)
+    if rc != 0 is return 1 end
+    return build::run_hook(p, "post-build", verbose)
+end
+
+;; `bit check`: tylko tłumaczenie (składnia i dyrektywy), bez Gradle i Android SDK
+pub fn check_app(p: project::Project) -> int is
+    let hc: string = compiler()
+    if hc == "" is return 1 end
+    project::cache_ensure(p)
+    let out: string = project::cache_root(p) + "/android-check"
+    return build::shell_in_root(p, util::sq(hc) + " android app/src/main/hcs -o " + util::sq(out))
+end
+
+;; `bit run`: zbuduj, zainstaluj przez adb i uruchom MainActivity
+pub fn run_app(p: project::Project, release: bool, verbose: bool) -> int is
+    if release is
+        ui::fail("Android: a release APK is unsigned — sign it first, then `adb install`")
+        return 1
+    end
+    let id: string = project::get(p, "android", "application-id", "")
+    if id == "" is
+        ui::fail("Android: `bit run` needs `-> application-id => ...` in [android]")
+        return 1
+    end
+    if util::first_tool(["adb"]) == "" is
+        ui::fail("Android: adb not found (Android SDK platform-tools)")
+        return 1
+    end
+    if build_app(p, false, verbose) != 0 is return 1 end
+    let apk: string = "app/build/outputs/apk/debug/app-debug.apk"
+    return build::shell_in_root(p, "adb install -r " + apk + " && adb shell am start -n " + util::sq(id + "/.MainActivity"))
+end
+
+;; `bit init <name> --lang android`
+pub fn init(name: string) -> int is
+    if name == "" is
+        ui::fail("usage: bit init <name> --lang android")
+        return 1
+    end
+    let hc: string = compiler()
+    if hc == "" is return 1 end
+    return util::run(util::sq(hc) + " android init " + util::sq(name))
+end
