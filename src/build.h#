@@ -63,7 +63,7 @@ pub fn opts_with_ffi(o: BuildOpts, ffi: bool) -> BuildOpts is
                        bo_wasm: o.bo_wasm, bo_jar: o.bo_jar, bo_rlib: o.bo_rlib, bo_bin: o.bo_bin, bo_ffi: ffi }
 end
 
-;; The target triple of the facade must be the one the H# compiler reports as its host (musl on Linux).
+;; The target triple of the facade must match what the H# compiler really links (the system C++ compiler's libc).
 ;; BIT_FFI_TARGET overrides it.
 pub fn ffi_target() -> string is
     return ffi_target_for("")
@@ -76,7 +76,11 @@ pub fn ffi_target_for(platform: string) -> string is
     if e != "" is return e end
     if string_ends_with(platform, "-gnu") is return rust_triple(platform) end
     let arch: string = string_trim(util::capture("uname -m"))
-    return (if arch == "" then "x86_64" else arch end) + "-unknown-linux-musl"
+    ;; H# links with the system C++ compiler.  When that one is a glibc compiler (Debian, HackerOS, Ubuntu …) the facade
+    ;; has to be a glibc one too — a musl facade also needs a rust-std target that is usually not installed.
+    let machine: string = string_trim(util::capture("${CXX:-g++} -dumpmachine 2>/dev/null"))
+    let abi: string = if string_ends_with(machine, "-gnu") then "gnu" else "musl"
+    return (if arch == "" then "x86_64" else arch end) + "-unknown-linux-" + abi
 end
 
 pub fn opts_bin(o: BuildOpts) -> string is return o.bo_bin end
@@ -119,6 +123,18 @@ pub fn opts_default(p: project::Project) -> BuildOpts is
     let platform: string = project::get(p, "default-build", "platform", "")
     let emit: string = project::get(p, "default-build", "emit", "")
     return opts_new(release, false, target, platform, emit)
+end
+
+;; Workspace member: what the command line did not say comes from the member's own `[default-build]`
+;; (e.g. a playground with `target => wasm` must not be built for the host just because the root has no target).
+pub fn opts_member(o: BuildOpts, mp: project::Project) -> BuildOpts is
+    if o.bo_lang != "" is return o end
+    let d: BuildOpts = opts_default(mp)
+    let plat: string = if o.bo_platform != "" then o.bo_platform else d.bo_platform
+    let emit: string = if o.bo_emit != "" then o.bo_emit else d.bo_emit
+    return BuildOpts { bo_release: o.bo_release, bo_verbose: o.bo_verbose, bo_lang: o.bo_lang,
+                       bo_platform: plat, bo_emit: emit, bo_sign: o.bo_sign,
+                       bo_wasm: o.bo_wasm, bo_jar: o.bo_jar, bo_rlib: o.bo_rlib, bo_bin: o.bo_bin, bo_ffi: o.bo_ffi }
 end
 
 pub fn profile_name(o: BuildOpts) -> string is
@@ -402,7 +418,10 @@ fn build_hsharp_bin(p: project::Project, o: BuildOpts, entry: string, out: strin
     let tool: string = tool_for("hsharp")
     let plat: string = build_platform(p, o)
     let mem: string = project::get(p, "build", "mem-mode", project::get(p, "build", "mem_mode", ""))
-    let cmd: string = tool + " compile " + util::sq(entry) + " -o " + util::sq(out) +
+    ;; WebAssembly: h# picks the flavour from the output name; a bare name means a standalone .wasm, which the `wasm`
+    ;; (browser) library rejects — ask for the JavaScript glue (<name>.js + <name>.wasm).
+    let out_file: string = if plat == "wasm" && !string_ends_with(out, ".js") && !string_ends_with(out, ".html") then out + ".js" else out
+    let cmd: string = tool + " compile " + util::sq(entry) + " -o " + util::sq(out_file) +
         (if o.bo_release then " --release" else "") +
         (if plat != "" then " --target " + plat else "") +
         (if mem != "" then " --mem-mode " + mem else "") +
