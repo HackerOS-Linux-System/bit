@@ -1,13 +1,13 @@
 [metadata]
 -> name    => bit
--> version => 0.5
 -> authors => HackerOS Team
--> license => see upstream
--> tags    => "hackeros"
+-> license => Apache-2.0
+-> tags    => "hackeros, package-manager, development"
 -> bins.bit => "bin/bit"
 
 [description]
 -> summary => bit — menedżer pakietów języków HackerOS
+-> long    => Menedżer pakietów i narzędzie budowania dla języków programowania HackerOS. Wersja pochodzi z manifest.hk.
 
 [specs]
 -> arch => x86_64
@@ -18,4 +18,3 @@
 [recipe]
 -> manifest => "bit"
 -> upstream.n1 => "bit bit bin/bit"
--> asset.n1 => "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit 518c29ce12a57bfdd0c1ed8637c7e4345adc366ee403538a5c71ad137ed910f1 bin/bit"
