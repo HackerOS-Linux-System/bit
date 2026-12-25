@@ -217,6 +217,12 @@ fn build_installed(name: string, dir: string, lang: string, output: string, o: I
     end
     let built_dir: string = dir + "/.bit/build/" + build::profile_name(bo)
     let art_name: string = artifact_name(name, output)
+    ;; a path dependency may be declared under another name than its own `[package] -> name`
+    ;; (`hl-compiler => path ../compiler` builds compiler.hlib): file it under the dependency's name
+    let own_name: string = artifact_name(project::name_of(dp), output)
+    if own_name != art_name && file_exists(built_dir + "/" + own_name) is
+        util::run("cp -f " + util::sq(built_dir + "/" + own_name) + " " + util::sq(built_dir + "/" + art_name))
+    end
     ;; an unchanged archive keeps its mtime: whoever links against it (stamps of dependent builds) sees "nothing new"
     util::run("cmp -s " + util::sq(built_dir + "/" + art_name) + " " + util::sq(outdir + "/" + art_name) + " || cp -f " +
               util::sq(built_dir + "/" + art_name) + " " + util::sq(outdir + "/" + art_name) + " 2>/dev/null")
