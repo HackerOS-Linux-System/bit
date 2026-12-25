@@ -2,6 +2,7 @@ mod util
 mod ui
 mod index
 mod project
+mod android
 
 fn manifest(name: string, lang: string, is_lib: bool, gen: string) -> string is
     let lang_key: string = if lang == "hackerlang" then "hl" else if lang == "hackerscript" then "HackerScript" else "h#"
@@ -145,6 +146,7 @@ fn validate_gen(lang: string, gen: string) -> string is
 end
 
 pub fn init_project(name_in: string, lang_in: string, is_lib: bool, gen: string) -> int is
+    if lang_in == "android" is return android::init(name_in) end
     let lang: string = if lang_in == "" then "hsharp" else index::normalize_lang(lang_in)
     if lang == "" is
         ui::fail("unknown language '" + lang_in + "' (use h#, hl, hs or HackerScript)")
