@@ -11,6 +11,7 @@ mod installer
 mod features
 mod daemon
 mod incr
+mod android
 
 ;; The top-level commands that know about workspaces: `bit`, `bit build`, `bit run`,
 ;; `bit check`, `bit test`, `bit clean`. One package → `pipeline::build_one`; a workspace root →
@@ -65,6 +66,7 @@ pub fn build(release: bool, debug: bool, verbose: bool, target: string, platform
              sign: string, use_lock: bool) -> int is
     let p: project::Project = project::load_here()
     if !project::is_loaded(p) is return no_project() end
+    if !workspace::is_workspace(p) && android::is_android(p) is return android::build_app(p, release, verbose) end
     let o: build::BuildOpts = effective_opts(p, release, debug, verbose, target, platform, emit, sign)
     let drc: int = via_daemon(p, o, use_lock, member_selection(p))
     if drc >= 0 is return drc end
@@ -79,6 +81,7 @@ pub fn run(release: bool, debug: bool, verbose: bool, target: string, platform: 
     let p0: project::Project = project::load_here()
     if !project::is_loaded(p0) is return no_project() end
     let mut p: project::Project = project::load_here()
+    if !workspace::is_workspace(p0) && android::is_android(p0) is return android::run_app(p0, release, verbose) end
     if workspace::is_workspace(p0) is
         ;; `bit run` runs one member: -p NAME, or the one in the current directory
         let sel: string = member_selection(p0)
@@ -137,6 +140,7 @@ pub fn check(verbose: bool) -> int is
         ui::blank()
         return rc
     end
+    if android::is_android(p) is return android::check_app(p) end
     let rc2: int = build::check_project(p, verbose)
     ui::blank()
     return rc2
