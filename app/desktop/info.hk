@@ -1,18 +1,20 @@
 [metadata]
 -> name    => bit-app
--> version => 0.5.0
 -> authors => HackerOS Team
--> license => see upstream
--> tags    => "hackeros"
+-> license => Apache-2.0
+-> tags    => "bit, gui, development"
+-> bins.bit-io-desktop => "bin/bit-io-desktop"
 
 [description]
--> summary => bit.io app
+-> summary => bit.io — aplikacja okienkowa bit
+-> long    => Desktopowa aplikacja bit.io z wydań projektu bit. Wersja pochodzi z manifest.hk.
 
 [specs]
--> arch => any
+-> arch => x86_64
 
 [sandbox]
 -> disabled => true
 
 [recipe]
--> unavailable => "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-desktop af5be9b195ddf7d0798fa40088c38211f2d3770c9203dc55bc38e733a804f833 bin/bit-io-desktop"
+-> manifest => "bit"
+-> upstream.n1 => "bit bit-io-desktop bin/bit-io-desktop"
