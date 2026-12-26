@@ -97,6 +97,7 @@ final class LibraryStore: ObservableObject {
     @Published var tag = ""
 
     private let repo: BitRepository
+    private var lastSuccess = Date.distantPast
 
     init(repo: BitRepository) {
         self.repo = repo
@@ -114,19 +115,22 @@ final class LibraryStore: ObservableObject {
             let res = try await repo.loadIndex()
             index = res.value
             if res.stale {
-                if let age = res.age {
-                    offlineNote = "Offline - showing the copy saved \(formatAge(age))."
-                } else {
-                    offlineNote = "Offline - showing the index bundled with the app."
-                }
+                let copy = res.age.map { "the copy saved \(formatAge($0))" } ?? "the index bundled with the app"
+                offlineNote = "Could not update (\(res.reason ?? "unknown error")) - showing \(copy)."
             } else {
                 offlineNote = nil
+                lastSuccess = Date()
             }
         } catch is CancellationError {
             // a cancelled pull-to-refresh is not an error
         } catch {
             self.error = friendlyError(error)
         }
+    }
+
+    /// Called when the app returns to the screen: it can stay in memory for weeks.
+    func refreshIfNeeded() async {
+        if offlineNote != nil || error != nil || Date().timeIntervalSince(lastSuccess) > 600 { await refresh() }
     }
 
     func filtered() -> [LibEntry] {
