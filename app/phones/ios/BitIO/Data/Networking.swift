@@ -137,6 +137,8 @@ final class BitRepository: ObservableObject {
 
     private static let indexURLs = [
         "https://raw.githubusercontent.com/HackerOS-Linux-System/bit.io/main/index/repository.json",
+        // mirror, for networks where raw.githubusercontent.com is blocked or failing
+        "https://cdn.jsdelivr.net/gh/HackerOS-Linux-System/bit.io@main/index/repository.json",
     ]
     private static let manifests = ["Bit.hk", "bit.hk"]
     private static let readmeFiles = ["README.md", "Readme.md", "readme.md", "README.markdown", "README.MD", "README", "README.txt", "README.rst"]
@@ -163,20 +165,21 @@ final class BitRepository: ObservableObject {
         for url in Self.indexURLs {
             do {
                 let res = try await HTTP.get(url, noCache: true)
-                if !res.ok { throw SimpleError(message: "\(url): HTTP \(res.status)") }
+                if !res.ok { throw SimpleError(message: "HTTP \(res.status)") }
                 let idx = try IndexParser.parse(res.body)
                 cache.put("index", res.body)
                 return Loaded(value: idx)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                last = error
+                if last == nil { last = error }
             }
         }
+        let reason = last?.localizedDescription
         if let saved = cache.get("index"), let idx = try? IndexParser.parse(saved.value) {
-            return Loaded(value: idx, stale: true, age: saved.age)
+            return Loaded(value: idx, stale: true, age: saved.age, reason: reason)
         }
-        if let idx = bundledIndex() { return Loaded(value: idx, stale: true, age: nil) }
+        if let idx = bundledIndex() { return Loaded(value: idx, stale: true, age: nil, reason: reason) }
         throw last ?? SimpleError(message: "could not load the library index")
     }
 
