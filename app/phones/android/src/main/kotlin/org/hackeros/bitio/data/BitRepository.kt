@@ -8,7 +8,7 @@ import java.io.IOException
 import java.net.URLEncoder
 
 /** A value plus where it came from: `stale` = served from the saved copy because the network failed. */
-class Loaded<T>(val value: T?, val stale: Boolean = false, val ageMs: Long? = null)
+class Loaded<T>(val value: T?, val stale: Boolean = false, val ageMs: Long? = null, val reason: String? = null)
 
 class RateLimit(val remaining: Int, val limit: Int)
 
@@ -43,22 +43,30 @@ class BitRepository(private val context: Context, private val prefs: Prefs) {
         for (url in INDEX_URLS) {
             try {
                 val res = Http.get(url, mapOf("Cache-Control" to "no-cache"))
-                if (!res.ok) throw IOException("$url: HTTP ${res.status}")
+                if (!res.ok) throw IOException("HTTP ${res.status}")
                 val index = IndexParser.parse(res.body)
                 cache.put(KEY_INDEX, res.body)
                 return Loaded(index)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                last = e
+                // keep the first failure: it is about the primary address
+                if (last == null) last = e
             }
         }
         val saved = cache.get(KEY_INDEX)
         if (saved != null) {
-            runCatching { return Loaded(IndexParser.parse(saved.value), stale = true, ageMs = saved.ageMs) }
+            runCatching { return Loaded(IndexParser.parse(saved.value), stale = true, ageMs = saved.ageMs, reason = describe(last)) }
         }
-        bundledIndex()?.let { return Loaded(it, stale = true, ageMs = null) }
+        bundledIndex()?.let { return Loaded(it, stale = true, reason = describe(last)) }
         throw last ?: IOException("could not load the library index")
+    }
+
+    private fun describe(e: Exception?): String = when (e) {
+        is java.net.UnknownHostException -> "no connection or DNS failure"
+        is java.net.SocketTimeoutException -> "the server timed out"
+        is javax.net.ssl.SSLException -> "secure connection failed - check the date and any VPN"
+        else -> e?.message ?: "unknown error"
     }
 
     /* ------------------------------------------------------------ generic cache */
@@ -295,6 +303,8 @@ class BitRepository(private val context: Context, private val prefs: Prefs) {
         const val KEY_INDEX = "index"
         val INDEX_URLS = listOf(
             "https://raw.githubusercontent.com/HackerOS-Linux-System/bit.io/main/index/repository.json",
+            // mirror, for networks where raw.githubusercontent.com is blocked or failing
+            "https://cdn.jsdelivr.net/gh/HackerOS-Linux-System/bit.io@main/index/repository.json",
         )
         val MANIFESTS = listOf("Bit.hk", "bit.hk")
         val README_FILES = listOf("README.md", "Readme.md", "readme.md", "README.markdown", "README.MD", "README", "README.txt", "README.rst")
