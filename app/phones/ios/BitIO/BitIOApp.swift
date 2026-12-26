@@ -3,6 +3,7 @@ import SwiftUI
 @main
 @MainActor
 struct BitIOApp: App {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var repo: BitRepository
     @StateObject private var settings: AppSettings
     @StateObject private var store: LibraryStore
@@ -23,6 +24,9 @@ struct BitIOApp: App {
                 .preferredColorScheme(settings.theme.colorScheme)
                 .tint(Theme.purple)
                 .task { await store.refresh() }
+                .onChange(of: scenePhase) { phase in
+                    if phase == .active { Task { await store.refreshIfNeeded() } }
+                }
         }
     }
 }
