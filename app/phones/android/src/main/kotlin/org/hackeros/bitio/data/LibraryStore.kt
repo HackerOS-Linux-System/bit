@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -27,27 +28,49 @@ class LibraryStore(private val repo: BitRepository, private val scope: Coroutine
 
     private var job: Job? = null
 
+    private var lastSuccess = 0L
+
+    /** Called when the app returns to the screen: the process can live for weeks between cold starts. */
+    fun refreshIfNeeded() {
+        if (offlineNote != null || error != null || System.currentTimeMillis() - lastSuccess > REFRESH_AFTER_MS) refresh()
+    }
+
     fun refresh() {
-        if (job?.isActive == true) return
+        if (loading) return
+        job?.cancel() // a retry that is still waiting
+        loading = true
         job = scope.launch {
-            loading = true
-            error = null
-            try {
-                val res = repo.loadIndex()
-                index = res.value
-                offlineNote = if (res.stale) {
-                    val age = res.ageMs
-                    if (age != null) "Offline - showing the copy saved ${formatAge(age)}."
-                    else "Offline - showing the index bundled with the app."
-                } else null
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                error = e.message ?: "could not load the library index"
-            } finally {
-                loading = false
+            // the network is often not ready right after start or wake-up, so try again
+            for (wait in RETRY_DELAYS_MS) {
+                delay(wait)
+                loading = true
+                if (load()) break
             }
         }
+    }
+
+    /** One attempt; true when the list is up to date. */
+    private suspend fun load(): Boolean {
+        error = null
+        try {
+            val res = repo.loadIndex()
+            index = res.value
+            if (!res.stale) {
+                offlineNote = null
+                lastSuccess = System.currentTimeMillis()
+                return true
+            }
+            val age = res.ageMs
+            val copy = if (age != null) "the copy saved ${formatAge(age)}" else "the index bundled with the app"
+            offlineNote = "Could not update (${res.reason}) - showing $copy."
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "could not load the library index"
+        } finally {
+            loading = false
+        }
+        return false
     }
 
     val libraries: List<LibEntry> get() = index?.libraries.orEmpty()
@@ -66,4 +89,9 @@ class LibraryStore(private val repo: BitRepository, private val scope: Coroutine
     }
 
     fun find(name: String): LibEntry? = libraries.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+    private companion object {
+        const val REFRESH_AFTER_MS = 10 * 60_000L
+        val RETRY_DELAYS_MS = longArrayOf(0L, 4_000L, 15_000L)
+    }
 }
