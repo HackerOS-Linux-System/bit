@@ -3,34 +3,28 @@ import "common" for C
 import "buildkit" for Kit
 
 var Root = C.scriptDir + "/.."
-var App = Root + "/app/desktop"
-var Src = App + "/src"
-var Data = App + "/data"
-var Pack = App + "/packaging"
-var Binary = App + "/cache/build/release/bit-io-desktop"
+var Android = Root + "/app/phones/android"
+var Ios = Root + "/app/phones/ios"
 var IndexFile = Root + "/index/repository.json"
 var Icon = Root + "/images/icon.png"
-var License = Root + "/LICENSE"
-var AppName = "bit-io-desktop"
+var Mark = Root + "/images/mark.png" // the "b" alone: readable at icon size
+var BundleId = "org.hackeros.bitio"
 
-var Opts = {
-  "command": null, "out": C.env("DESKTOP_OUT_DIR", "dist/desktop"), "prefix": "/usr/local",
-  "skipBuild": false, "sync": true, "quiet": false
-}
+var Opts = {"command": null, "out": C.env("PHONE_OUT_DIR", "dist/phone"), "debug": false, "sync": true}
 
 var Args = Host.args
 var I = 0
 while (I < Args.count) {
   var a = Args[I]
-  if (a == "--out" || a == "--prefix") {
+  if (a == "--out") {
     I = I + 1
-    if (I < Args.count) Opts[C.sub(a, 2)] = Args[I]
-  } else if (a == "--skip-build") {
-    Opts["skipBuild"] = true
+    if (I < Args.count) Opts["out"] = Args[I]
+  } else if (a == "--debug") {
+    Opts["debug"] = true
   } else if (a == "--no-sync") {
     Opts["sync"] = false
-  } else if (a == "--quiet") {
-    Opts["quiet"] = true
+  } else if (a == "--icons") {
+    // accepted for backwards compatibility: icons are always copied now
   } else if (a == "-h" || a == "--help") {
     Opts["command"] = "help"
   } else if (Opts["command"] == null && !a.startsWith("-")) {
@@ -41,465 +35,464 @@ while (I < Args.count) {
   }
   I = I + 1
 }
-Kit.quiet = Opts["quiet"]
 
-// shared inputs are at the end: the app keeps no icon / index of its own
+var AppIconJson = """
+{
+  "images": [
+    {
+      "filename": "AppIcon-1024.png",
+      "idiom": "universal",
+      "platform": "ios",
+      "size": "1024x1024"
+    }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
+"""
+
+var AppLogoJson = """
+{
+  "images": [
+    { "filename": "logo.png", "idiom": "universal", "scale": "1x" },
+    { "idiom": "universal", "scale": "2x" },
+    { "idiom": "universal", "scale": "3x" }
+  ],
+  "info": { "author": "xcode", "version": 1 }
+}
+"""
+
+// shared inputs are at the end: images/ and index/ are copied into both apps at build time
 var Required = [
-  "app/desktop/Bit.hk",
-  "app/desktop/.gitignore",
-  "app/desktop/README.md",
-  "app/desktop/src/main.h#",
-  "app/desktop/src/util.h#",
-  "app/desktop/src/jsonx.h#",
-  "app/desktop/src/hk.h#",
-  "app/desktop/src/model.h#",
-  "app/desktop/src/store.h#",
-  "app/desktop/src/markdown.h#",
-  "app/desktop/src/highlight.h#",
-  "app/desktop/src/langs.h#",
-  "app/desktop/src/apidoc.h#",
-  "app/desktop/src/diff.h#",
-  "app/desktop/src/state.h#",
-  "app/desktop/src/load.h#",
-  "app/desktop/src/ui.h#",
-  "app/desktop/src/screens.h#",
-  "app/desktop/data/docs.md",
-  "app/desktop/packaging/bit-io-desktop.desktop",
-  "app/desktop/packaging/bit-io-desktop.sh",
+  "app/phones/android/build.gradle.kts",
+  "app/phones/android/settings.gradle.kts",
+  "app/phones/android/src/main/AndroidManifest.xml",
+  "app/phones/android/src/main/kotlin/org/hackeros/bitio/MainActivity.kt",
+  "app/phones/android/src/main/kotlin/org/hackeros/bitio/BitApplication.kt",
+  "app/phones/android/src/main/kotlin/org/hackeros/bitio/ui/BitApp.kt",
+  "app/phones/android/src/main/res/values/themes.xml",
+  "app/phones/ios/project.yml",
+  "app/phones/ios/BitIO/BitIOApp.swift",
+  "app/phones/ios/BitIO/Views/RootView.swift",
+  "app/phones/ios/BitIO/Assets.xcassets/Contents.json",
   "index/repository.json",
-  "images/icon.png"
+  "images/icon.png",
+  "images/mark.png"
 ]
 
-class Desktop {
-  static arch() {
-    var m = C.capture("uname -m")
-    if (m == "x86_64" || m == "amd64") return ["x86_64", "amd64"]
-    if (m == "aarch64" || m == "arm64") return ["aarch64", "arm64"]
-    return [m, m]
+class Phone {
+  // ── version ────────────────────────────────────────────────────────────────
+
+  // `[package] version => x.y.z` of the root Bit.hk (the phone apps follow bit's own version)
+  static bitVersion() {
+    var v = C.manifestValue(Kit.read(Root + "/Bit.hk") || "", "version")
+    if (v == null) return "0.5.0"
+    var out = []
+    for (b in v.bytes) {
+      if (!(C.isAlnum(b) || b == 46 || b == 45 || b == 43)) break
+      out.add(String.fromByte(b))
+    }
+    return out.count > 0 ? out.join("") : "0.5.0"
   }
 
-  static expandHome(p) { p.startsWith("~") ? C.env("HOME", "") + C.sub(p, 1) : p }
+  // leading `n` dotted numbers of a version, or null
+  static numeric(name, n) {
+    var parts = name.split(".")
+    if (parts.count < n) return null
+    var out = []
+    for (i in 0...n) {
+      var digits = ""
+      for (b in parts[i].bytes) {
+        if (!C.isDigit(b)) break
+        digits = digits + String.fromByte(b)
+      }
+      // every part but the last must be digits only
+      if (digits == "" || (i < n - 1 && digits != parts[i])) return null
+      out.add(digits)
+    }
+    return out.join(".")
+  }
 
-  // `[package] <key> => value` of app/desktop/Bit.hk
-  static manifest(key) { C.manifestValue(Kit.read(App + "/Bit.hk") || "", key) }
-  static version() { C.env("BIT_VERSION_NAME") || Desktop.manifest("version") || "0.5.0" }
+  static version() {
+    var name = C.env("BIT_VERSION_NAME") || Phone.bitVersion()
+    var code = Num.fromString(C.env("BIT_VERSION_CODE", "x"))
+    if (code == null) code = Num.fromString(C.env("GITHUB_RUN_NUMBER", "x"))
+    if (code == null) code = Num.fromString(C.capture("git -C " + C.sq(Root) + " rev-list --count HEAD"))
+    if (code == null) code = 1
+    // store-friendly: marketing version must be dotted numerics for iOS
+    var iosName = Phone.numeric(name, 3) || Phone.numeric(name, 2) || "0.5.0"
+    return {"name": name, "code": code.floor, "iosName": iosName}
+  }
 
-  // ── sync: index snapshot + icon (generated at build time, never committed) ──
+  // ── sync: index snapshot + icons (generated at build time, never committed) ─
 
-  static sync() {
+  static syncSeed(platform) {
     C.ensureIndex(IndexFile)
     if (!C.fileExists(IndexFile)) Kit.fail("missing " + IndexFile)
-    if (!C.fileExists(Icon)) Kit.fail("missing " + Icon)
-    C.group("Copy the index snapshot and the icon into app/desktop/data")
-    if (Kit.have("jq")) {
-      if (!C.run("jq -e '.libraries | type == \"array\" and length > 0' " + C.sq(IndexFile) + " >/dev/null 2>&1")) {
-        C.warning("index/repository.json is not strict JSON - the app still parses it, but fix the file")
-      }
+    // the apps tolerate trailing commas, but warn so the index gets fixed
+    if (!C.run("jq -e '.libraries | type == \"array\" and length > 0' " + C.sq(IndexFile) + " >/dev/null 2>&1")) {
+      C.warning("index/repository.json is not strict JSON - the apps still parse it, but fix the file")
     }
-    Kit.must("mkdir -p " + C.sq(Data))
-    Kit.must("cp " + C.sq(IndexFile) + " " + C.sq(Data + "/repository.json"))
-    Kit.must("cp " + C.sq(Icon) + " " + C.sq(Data + "/icon.png"))
-    C.endgroup()
+    var seed = platform == "android" ? "/src/main/assets/repository.json" : "/BitIO/Resources/repository.json"
+    var dest = (platform == "android" ? Android : Ios) + seed
+    Kit.must("mkdir -p " + C.sq(C.dirname(dest)))
+    Kit.must("cp " + C.sq(IndexFile) + " " + C.sq(dest))
   }
 
-  static maybeSync() {
-    if (Opts["sync"]) Desktop.sync()
+  // Android: plain copies of images/mark.png (no resizing, no tools needed).
+  static syncIconsAndroid() {
+    if (!C.fileExists(Mark)) Kit.fail("missing " + Mark)
+    for (rel in ["mipmap-xxxhdpi/ic_launcher.png", "drawable-nodpi/bit_icon.png"]) {
+      var dest = Android + "/src/main/res/" + rel
+      Kit.must("mkdir -p " + C.sq(C.dirname(dest)))
+      Kit.must("cp " + C.sq(Mark) + " " + C.sq(dest))
+    }
+  }
+
+  // iOS: the in-app logo is a plain copy; the 1024x1024 app icon must be opaque, so it is
+  // scaled up and flattened on white (ImageMagick, or sips on a Mac without it).
+  static syncIconsIos() {
+    if (!C.fileExists(Mark)) Kit.fail("missing " + Mark)
+    var assets = Ios + "/BitIO/Assets.xcassets"
+    var appicon = assets + "/AppIcon.appiconset"
+    var applogo = assets + "/AppLogo.imageset"
+    Kit.must("mkdir -p " + C.sq(appicon) + " " + C.sq(applogo))
+
+    Kit.must("cp " + C.sq(Mark) + " " + C.sq(applogo + "/logo.png"))
+    C.writeFile(applogo + "/Contents.json", AppLogoJson + "\n")
+    C.writeFile(appicon + "/Contents.json", AppIconJson + "\n")
+
+    var dest = appicon + "/AppIcon-1024.png"
+    var tool = Kit.have("magick") ? "magick" : (Kit.have("convert") ? "convert" : null)
+    if (tool != null) {
+      Kit.must("%(tool) %(C.sq(Mark)) -resize 1024x1024 -background white -alpha remove -alpha off %(C.sq(dest))")
+    } else if (Kit.have("sips")) {
+      C.warning("ImageMagick not found - scaling the icon with sips (the app icon keeps its alpha channel)")
+      Kit.must("sips -z 1024 1024 %(C.sq(Mark)) --out %(C.sq(dest)) >/dev/null")
+    } else {
+      Kit.fail("need ImageMagick (magick / convert) or sips to build the 1024x1024 iOS app icon")
+    }
+  }
+
+  // platform: "android" | "ios" | "all"
+  static syncAssets(platform) {
+    if (!Opts["sync"]) return
+    C.group("Copy icons (images/) and the index snapshot into the %(platform) app")
+    if (platform == "android" || platform == "all") {
+      Phone.syncSeed("android")
+      Phone.syncIconsAndroid()
+    }
+    if (platform == "ios" || platform == "all") {
+      Phone.syncSeed("ios")
+      Phone.syncIconsIos()
+    }
+    C.endgroup()
   }
 
   // ── check ──────────────────────────────────────────────────────────────────
 
-  static bad(msg) {
-    C.error(msg)
-    __problems = __problems + 1
-  }
-
-  // every non-empty output line of a grep is one problem
-  static forbid(command, message) {
-    var n = 0
-    for (l in C.lines(command)) {
-      if (l != "") {
-        Desktop.bad(message + l)
-        n = n + 1
-      }
-    }
-    return n
-  }
-
-  static ok(count, text) {
-    if (count == 0) Kit.say("  ok       %(text)\n")
-  }
-
-  // lines of a manifest or source that set `key` to something starting with `value`
-  static sets(text, key, value) {
-    return text.split("\n").any {|line|
-      var e = C.entry(line)
-      return e != null && e[0] == key && e[1].startsWith(value)
-    }
-  }
-
   static check() {
     C.ensureIndex(IndexFile)
-    __problems = 0
-    var src = C.sq(Src)
-
-    C.group("Desktop app layout")
+    C.group("Phone app layout")
+    var problems = 0
     for (rel in Required) {
       if (C.fileExists(Root + "/" + rel)) {
-        Kit.say("  ok       %(rel)\n")
+        System.print("  ok       " + rel)
       } else {
-        Desktop.bad("missing " + rel)
+        C.error("missing " + rel)
+        problems = problems + 1
       }
     }
     C.endgroup()
 
     C.group("Rules")
-    // 1. One Bit.hk: H#, depends on gui.
-    var hk = Kit.read(App + "/Bit.hk") || ""
-    var before = __problems
-    if (!Desktop.sets(hk, "lang", "h#")) Desktop.bad("app/desktop/Bit.hk: [package] lang must be h#")
-    var at = hk.indexOf("[dependencies]")
-    var deps = at < 0 ? "" : C.sub(hk, at + 14).split("[")[0]
-    if (!Desktop.sets(deps, "gui", "")) Desktop.bad("app/desktop/Bit.hk: [dependencies] must list gui")
-    Desktop.ok(__problems - before, "Bit.hk: H# program, depends on gui")
-
-    // 2. gui only through hlib: no extern, no HackerScript adapters, `use "hlib -> gui"` where it is called.
-    var n = Desktop.forbid("grep -rnE '^[[:space:]]*extern[[:space:]]' " + src + " --include='*.h#'",
-                           "extern declaration (use hlib instead): ")
-    n = n + Desktop.forbid("find " + C.sq(App) + " -name '*.hcs' -o -name '*.hl' 2>/dev/null",
-                           "adapter file in the desktop app (the gui API is used directly): ")
-    var declared = {}
-    for (f in C.lines("grep -rlE '^use \"hlib -> gui\"' " + src + " --include='*.h#'")) declared[f] = true
-    for (f in C.lines("grep -rlE '\\b(app_new|App_frame1|Element_set_)' " + src + " --include='*.h#'")) {
-      if (f != "" && !declared.containsKey(f)) {
-        Desktop.bad("%(f) calls the gui API but has no `use \"hlib -> gui\"`")
-        n = n + 1
+    // No WebView: the whole point of these apps is a native UI.
+    var hits = C.lines("grep -rIlE 'import android\\.webkit|androidx\\.webkit|import WebKit|WKWebView\\(|SFSafariViewController|[^A-Za-z]WebView\\(' " +
+                       C.sq(Android + "/src") + " " + C.sq(Ios + "/BitIO") + " 2>/dev/null")
+    var found = 0
+    for (f in hits) {
+      if (f != "") {
+        C.error("web view reference in %(f) - the phone apps must stay native")
+        problems = problems + 1
+        found = found + 1
       }
     }
-    Desktop.ok(n, "gui is used only through `use \"hlib -> gui\"` (no extern, no adapters)")
+    if (found == 0) System.print("  ok       no WebView anywhere")
 
-    // 3. Version: Bit.hk and the VERSION constant of main.h# agree.
-    var main = Kit.read(Src + "/main.h#") || ""
-    var marker = "const VERSION: string = \""
-    var start = main.indexOf(marker)
-    var constant = start < 0 ? null : C.sub(main, start + marker.bytes.count).split("\"")[0]
-    var declaredVersion = Desktop.manifest("version")
-    if (constant == null || constant == "") {
-      Desktop.bad("app/desktop/src/main.h#: no `const VERSION: string = \"...\"`")
-    } else if (constant != declaredVersion) {
-      Desktop.bad("version mismatch: Bit.hk says %(declaredVersion), main.h# says %(constant)")
-    } else {
-      Kit.say("  ok       version %(declaredVersion) in Bit.hk and main.h#\n")
-    }
-
-    // 4. Known H# 0.9 pitfalls the sources are written around.
-    n = Desktop.forbid("grep -rnE '\\b(if|while)\\b.*(==|!=|<=|>=|<|>)[[:space:]]*-?[0-9]{3,}\\b' " + src +
-                       " --include='*.h#' | grep -vE 'const [A-Z_0-9]+:'",
-                       "literal of 128+ in an if/while condition (mis-compiled by some H# 0.9 builds - use a const): ")
-    n = n + Desktop.forbid("grep -rnE '^pub const ' " + src + " --include='*.h#'",
-                           "`pub const` reads as 0 from another module in some H# 0.9 builds - use a pub fn: ")
-    Desktop.ok(n, "no known H# pitfalls (big literals in conditions, cross-module pub const)")
-
-    // 4a. `array_push(x, <if ... then ... else ...>)` evaluates to the wrong value in some H# 0.9 builds.
-    n = Desktop.forbid("grep -rnE 'array_push\\(.*\\bthen\\b' " + src + " --include='*.h#'",
-                       "if-expression inside array_push (bind it to a `let` first): ")
-    Desktop.ok(n, "no if-expression inside array_push")
-
-    // 4b. List_*_get returns a pointer BORROWED from its container; freeing it crashes the app.
-    n = Desktop.forbid("grep -rnE '\\bMessage_free\\(' " + src + " --include='*.h#' | grep -v ';;'",
-                       "Message_free on a message from List_Message_get (borrowed from the list - List_Message_free releases it): ")
-    Desktop.ok(n, "no free of a pointer borrowed from a list")
-
-    // 5. The app must not carry its own icon / index snapshot in git.
+    // The apps must not carry their own icons / index snapshot: they come from images/ and index/.
+    var dupes = C.lines("git -C " + C.sq(Root) + " ls-files -- 'app/phones/android/src/main/res/mipmap-*' " +
+      "'app/phones/android/src/main/res/drawable-nodpi' 'app/phones/android/src/main/assets' " +
+      "'app/phones/ios/BitIO/Resources' 'app/phones/ios/BitIO/Assets.xcassets/AppIcon.appiconset' " +
+      "'app/phones/ios/BitIO/Assets.xcassets/AppLogo.imageset'")
     var tracked = 0
-    for (f in C.lines("git -C " + C.sq(Root) + " ls-files -- app/desktop/data/repository.json app/desktop/data/icon.png")) {
+    for (f in dupes) {
       if (f != "") {
-        C.warning("generated file is tracked in git: %(f) (git rm --cached it; `bit` copies it at build time)")
+        C.warning("generated file is tracked in git: %(f) (git rm --cached it; scripts/build-phone-app.wren copies it at build time)")
         tracked = tracked + 1
       }
     }
-    Desktop.ok(tracked, "no duplicated icon / index snapshot tracked in git")
+    if (tracked == 0) System.print("  ok       no duplicated icons / index snapshot in the apps")
 
-    if (C.fileExists(Pack + "/bit-io-desktop.sh")) {
-      if (C.run("sh -n " + C.sq(Pack + "/bit-io-desktop.sh"))) {
-        Kit.say("  ok       packaging/bit-io-desktop.sh parses\n")
-      } else {
-        Desktop.bad("packaging/bit-io-desktop.sh has a syntax error")
-      }
-    }
-
-    // 7. With a `bit` around, let it type-check the modules too.
-    var bit = C.env("BIT_BIN") || (Kit.have("bit") ? "bit" : null)
-    if (bit == null) {
-      Kit.say("  skipped  `bit check` (bit is not installed)\n")
-    } else if (C.run("cd " + C.sq(App) + " && " + C.sq(bit) + " check >/dev/null 2>&1")) {
-      Kit.say("  ok       `bit check` passes\n")
-    } else {
-      Desktop.bad("`bit check` failed in app/desktop")
-    }
-
-    var v = Desktop.version()
-    Kit.say("  version  %(v)\n")
+    var v = Phone.version()
+    System.print("  version  %(v["name"]) (code %(v["code"]), iOS %(v["iosName"]))")
     C.endgroup()
 
-    if (__problems > 0) {
-      C.summary("### Desktop app check\n\n:x: %(__problems) problem(s)")
+    if (problems > 0) {
+      C.summary("### Phone app check\n\n:x: %(problems) problem(s)")
       Host.exit(1)
     }
-    C.summary("### Desktop app check\n\n:white_check_mark: layout OK - version `%(v)`")
-    Kit.say("OK\n")
+    C.summary("### Phone app check\n\n:white_check_mark: layout OK - version `%(v["name"])` (build %(v["code"]))")
+    System.print("OK")
   }
 
   static printVersion() {
-    var text = "name=%(Desktop.version())\n"
+    var v = Phone.version()
+    var text = "name=%(v["name"])\ncode=%(v["code"])\nios_name=%(v["iosName"])\n"
     Host.out(text)
     var gh = C.env("GITHUB_OUTPUT")
     if (gh != null) Host.append(gh, text)
   }
 
-  // ── build ──────────────────────────────────────────────────────────────────
+  // ── android ────────────────────────────────────────────────────────────────
 
-  static bitCommand() {
-    var b = C.env("BIT_BIN") || (Kit.have("bit") ? "bit" : null)
-    if (b == null) Kit.fail("`bit` not found (install it, or set BIT_BIN) - it builds the gui dependency and links it into the app")
-    return b
+  static gradle() {
+    var wrapper = Android + "/gradlew"
+    if (C.fileExists(wrapper)) return "sh " + C.sq(wrapper)
+    if (Kit.have("gradle")) return "gradle"
+    Kit.fail("Gradle not found (install it or commit a gradle wrapper into app/phones/android)")
   }
 
-  static build() {
-    Desktop.maybeSync()
-    C.group("bit build --release (bit-io-desktop %(Desktop.version()))")
-    // bit builds `gui` (HackerScript -> gui.hlib with the C-ABI facade; the first build takes a few
-    // minutes) and then the H# program
-    Kit.must("cd " + C.sq(App) + " && " + C.sq(Desktop.bitCommand()) + " build --release")
-    C.endgroup()
-    if (!C.fileExists(Binary)) Kit.fail("the build produced no " + Binary)
-    Kit.say("  %(Binary)  (%(Kit.megabytes(Binary)))\n")
-  }
-
-  static ensureBinary() {
-    if (!Opts["skipBuild"]) {
-      Desktop.build()
-    } else if (!C.fileExists(Binary)) {
-      Kit.fail("--skip-build, but %(Binary) does not exist")
-    }
-  }
-
-  // The gui library reaches the program as a shared object (the hlib C-ABI facade). `ldd` says where
-  // the linker found it; it has to travel with the binary.
-  static findFacade() {
-    var found = []
-    for (l in C.lines("ldd " + C.sq(Binary))) {
-      var parts = l.split("=>")
-      if (parts.count == 2) {
-        var name = parts[0].trim()
-        var where = parts[1].trim().split(" ")[0]
-        var wanted = C.lower(name).contains("gui") || C.lower(where).contains("hlib-cache")
-        if (name != "" && where.startsWith("/") && wanted) found.add(where)
-      }
-    }
-    if (found.count == 0) {
-      // not recorded by ldd (static, or looked up through the rpath): search the hlib cache
-      for (l in C.lines("find \"$HOME/.hackeros\" -path '*hlib-cache*' -name '*gui*.so' 2>/dev/null | head -n 3")) {
-        if (l != "") found.add(l)
-      }
-    }
-    return found
-  }
-
-  // ── stage: the files of one installation ───────────────────────────────────
-  //
-  //   <root>/bin/bit-io-desktop                  launcher (sets LD_LIBRARY_PATH / BIT_IO_DATA)
-  //   <root>/lib/bit-io/bit-io-desktop           the H# binary
-  //   <root>/lib/bit-io/<gui facade>.so          the gui library
-  //   <root>/share/bit-io/{repository.json,docs.md,icon.png}
-  //   <root>/share/applications/bit-io-desktop.desktop
-  //   <root>/share/icons/hicolor/256x256/apps/bit-io.png
-
-  static put(root, source, dest, mode) {
-    Kit.must("install -Dm%(mode) %(C.sq(source)) %(C.sq(root + "/" + dest))")
-  }
-
-  static stage(root, execPath) {
-    Desktop.put(root, Pack + "/bit-io-desktop.sh", "bin/" + AppName, "755")
-    Desktop.put(root, Binary, "lib/bit-io/" + AppName, "755")
-    var facade = Desktop.findFacade()
-    for (so in facade) Desktop.put(root, so, "lib/bit-io/" + C.basename(so), "755")
-    Desktop.put(root, Data + "/docs.md", "share/bit-io/docs.md", "644")
-    Desktop.put(root, Data + "/repository.json", "share/bit-io/repository.json", "644")
-    Desktop.put(root, Data + "/icon.png", "share/bit-io/icon.png", "644")
-    Desktop.put(root, Data + "/icon.png", "share/icons/hicolor/256x256/apps/bit-io.png", "644")
-    var entry = Kit.read(Pack + "/bit-io-desktop.desktop") || ""
-    if (execPath != null) entry = entry.replace("Exec=bit-io-desktop", "Exec=" + execPath)
-    Kit.must("mkdir -p " + C.sq(root + "/share/applications"))
-    C.writeFile(root + "/share/applications/bit-io-desktop.desktop", entry)
-    if (facade.count == 0) {
-      C.warning("no gui shared object found next to the binary (ldd lists none) - the package assumes it is linked in statically")
-    }
-  }
-
-  // ── package ────────────────────────────────────────────────────────────────
-
-  static package() {
-    Desktop.maybeSync()
-    Desktop.ensureBinary()
-    var v = Desktop.version()
+  static android() {
+    var v = Phone.version()
     var out = Kit.outDir(Opts["out"])
-    var arch = Desktop.arch()
-    var base = "%(AppName)-%(v)-linux-%(arch[0])"
-    var work = Kit.abs("cache/desktop-pack")
-    Kit.must("rm -rf " + C.sq(work) + " && mkdir -p " + C.sq(work))
+    Phone.syncAssets("android")
 
-    // tar.gz: a prefix tree (bin/ lib/ share/) that can be unpacked into /usr/local or ~/.local
-    C.group("Package %(base).tar.gz")
-    var tree = work + "/" + base
-    Desktop.stage(tree, null)
-    if (C.fileExists(License)) Kit.must("cp " + C.sq(License) + " " + C.sq(tree + "/LICENSE"))
-    C.writeFile(tree + "/README.txt", [
-      "bit.io Desktop %(v)",
-      "",
-      "Copy the three folders into a prefix and run bin/bit-io-desktop:",
-      "  sudo cp -r bin lib share /usr/local/        (or  cp -r bin lib share ~/.local/)",
-      "",
-      "Needs: curl and a Wayland or X11 session.",
-      "Optional: wl-clipboard or xclip (copy buttons), xdg-utils (opening links).",
-      ""
-    ].join("\n"))
-    var tarball = out + "/" + base + ".tar.gz"
-    Kit.must("tar -C " + C.sq(work) + " -czf " + C.sq(tarball) + " " + C.sq(base))
-    Kit.checksum(tarball)
+    C.group("Android %(v["name"]) (build %(v["code"]))")
+    var prefix = ""
+    var keystore = C.env("BIT_KEYSTORE_BASE64")
+    var signed = false
+    if (keystore != null) {
+      var tmp = C.env("RUNNER_TEMP", "/tmp")
+      var ks = tmp + "/bit-release.jks"
+      var b64 = tmp + "/bit-release.jks.b64"
+      C.writeFile(b64, keystore)
+      Kit.must("base64 -d < " + C.sq(b64) + " > " + C.sq(ks))
+      Host.remove(b64)
+      prefix = "BIT_KEYSTORE_FILE=" + C.sq(ks) + " "
+      signed = true
+      System.print("release keystore decoded")
+    } else {
+      C.warning("BIT_KEYSTORE_BASE64 not set - signing the release build with the debug key (fine for sideloading, not for the Play Store)")
+    }
+
+    var debug = Opts["debug"]
+    var variant = debug ? "Debug" : "Release"
+    var tasks = debug ? "assembleDebug" : "assembleRelease bundleRelease"
+    Kit.must("%(prefix)%(Phone.gradle()) -p %(C.sq(Android)) --no-daemon --stacktrace " +
+             "-PversionName=%(C.sq(v["name"])) -PversionCode=%(v["code"]) %(tasks)", "Gradle %(variant) build")
     C.endgroup()
 
-    // .deb
-    var deb = null
-    if (Kit.have("dpkg-deb")) {
-      C.group("Package %(base).deb")
-      var root = work + "/deb"
-      Desktop.stage(root + "/usr", "bit-io-desktop")
-      Kit.must("mkdir -p " + C.sq(root + "/DEBIAN"))
-      var kb = Num.fromString(C.capture("du -sk " + C.sq(root + "/usr") + " | cut -f1")) || 0
-      C.writeFile(root + "/DEBIAN/control", [
-        "Package: %(AppName)",
-        "Version: %(v)",
-        "Section: devel",
-        "Priority: optional",
-        "Architecture: %(arch[1])",
-        "Installed-Size: %(kb)",
-        "Depends: libc6, curl, xdg-utils",
-        "Recommends: wl-clipboard | xclip",
-        "Maintainer: HackerOS Team <hackeros068@gmail.com>",
-        "Homepage: https://github.com/HackerOS-Linux-System/bit",
-        "Description: bit.io package browser for the HackerOS desktop",
-        " Browse the bit package index (H#, Hacker Lang, HackerScript libraries): READMEs, manifests,",
-        " source files, releases and GitHub stats, with an offline cache. Written in H#; the interface",
-        " is the gui library (HackerScript) used through hlib.",
+    C.group("Collect artifacts")
+    var kind = debug ? "debug" : "release"
+    var apkSource = C.capture("ls " + C.sq(Android + "/build/outputs/apk/" + kind) + "/*.apk | head -n1")
+    if (apkSource == "") Kit.fail("no APK produced")
+    var label = signed ? "android" : "android-debugkey"
+    if (debug) label = "android-debug"
+    var apk = "%(out)/bit-io-%(v["name"])-%(label).apk"
+    Kit.must("cp " + C.sq(apkSource) + " " + C.sq(apk))
+    Kit.checksum(apk)
+    var rows = ["| `%(C.basename(apk))` | %(Kit.megabytes(apk)) |"]
+
+    if (!debug) {
+      var aabSource = C.capture("ls " + C.sq(Android + "/build/outputs/bundle/release") + "/*.aab | head -n1")
+      if (aabSource == "") Kit.fail("no AAB produced")
+      var aab = "%(out)/bit-io-%(v["name"])-%(label).aab"
+      Kit.must("cp " + C.sq(aabSource) + " " + C.sq(aab))
+      Kit.checksum(aab)
+      rows.add("| `%(C.basename(aab))` | %(Kit.megabytes(aab)) |")
+    }
+    C.endgroup()
+
+    var note = signed ? "" : " - **signed with the debug key**"
+    C.summary("### Android build\n\nVersion `%(v["name"])` (build %(v["code"]))%(note)" +
+              "\n\n| File | Size |\n| --- | --- |\n" + rows.join("\n"))
+  }
+
+  // ── ios ────────────────────────────────────────────────────────────────────
+
+  static decode(tmp, source, target) {
+    var a = C.sq(tmp + "/" + source)
+    var b = C.sq(tmp + "/" + target)
+    Kit.must("base64 -D -i %(a) -o %(b) 2>/dev/null || base64 -d < %(a) > %(b)")
+  }
+
+  // Imports the distribution certificate into a throw-away keychain and installs the profile.
+  // Returns a map (identity, profile, keychain, team) or null without signing material.
+  static setupSigning() {
+    var p12 = C.env("IOS_CERT_P12_BASE64")
+    var pass = C.env("IOS_CERT_PASSWORD")
+    var prof = C.env("IOS_PROVISION_PROFILE_BASE64")
+    var team = C.env("IOS_TEAM_ID")
+    if (p12 == null || pass == null || prof == null || team == null) return null
+
+    var tmp = C.env("RUNNER_TEMP", "/tmp")
+    var keychain = tmp + "/bit-signing.keychain-db"
+    var kcPass = "bit-ci-%(Host.time)"
+    var kc = C.sq(keychain)
+
+    C.writeFile(tmp + "/bit-cert.b64", p12)
+    C.writeFile(tmp + "/bit-prof.b64", prof)
+    Phone.decode(tmp, "bit-cert.b64", "bit-cert.p12")
+    Phone.decode(tmp, "bit-prof.b64", "bit.mobileprovision")
+    Host.remove(tmp + "/bit-cert.b64")
+    Host.remove(tmp + "/bit-prof.b64")
+
+    Kit.must("security create-keychain -p %(C.sq(kcPass)) %(kc)")
+    Kit.must("security set-keychain-settings -lut 21600 %(kc)")
+    Kit.must("security unlock-keychain -p %(C.sq(kcPass)) %(kc)")
+    Kit.must("security import %(C.sq(tmp + "/bit-cert.p12")) -k %(kc) -P %(C.sq(pass)) -A -t cert -f pkcs12")
+    Kit.must("security set-key-partition-list -S apple-tool:,apple: -k %(C.sq(kcPass)) %(kc) >/dev/null")
+    Kit.must("security list-keychains -d user -s %(kc) $(security list-keychains -d user | tr -d '\"')")
+
+    var identity = C.capture("security find-identity -v -p codesigning " + kc +
+                             " | sed -n 's/.*\"\\(.*\\)\"/\\1/p' | head -n1")
+    if (identity == "") Kit.fail("no code-signing identity found in the imported certificate")
+
+    var decoded = tmp + "/bit.mobileprovision.plist"
+    var profile = tmp + "/bit.mobileprovision"
+    Kit.must("security cms -D -i " + C.sq(profile) + " > " + C.sq(decoded))
+    var uuid = C.capture("/usr/libexec/PlistBuddy -c 'Print :UUID' " + C.sq(decoded))
+    var name = C.capture("/usr/libexec/PlistBuddy -c 'Print :Name' " + C.sq(decoded))
+    if (uuid == "" || name == "") Kit.fail("could not read the provisioning profile")
+    var dest = C.env("HOME", "~") + "/Library/MobileDevice/Provisioning Profiles"
+    Kit.must("mkdir -p " + C.sq(dest))
+    Kit.must("cp " + C.sq(profile) + " " + C.sq(dest + "/" + uuid + ".mobileprovision"))
+
+    System.print("signing identity: %(identity)\nprovisioning profile: %(name) (%(uuid))")
+    return {"identity": identity, "profile": name, "keychain": keychain, "team": team}
+  }
+
+  static ios() {
+    if (C.capture("uname -s") != "Darwin") Kit.fail("the iOS build needs macOS (Xcode) - run it from the macos-latest workflow")
+    var v = Phone.version()
+    var out = Kit.outDir(Opts["out"])
+    Phone.syncAssets("ios")
+
+    C.group("Generate the Xcode project (XcodeGen)")
+    if (!Kit.have("xcodegen")) Kit.must("brew install xcodegen", "installing XcodeGen")
+    Kit.must("cd " + C.sq(Ios) + " && xcodegen generate --spec project.yml --project .", "xcodegen")
+    C.endgroup()
+
+    var build = Ios + "/build"
+    var archive = build + "/BitIO.xcarchive"
+    Kit.must("rm -rf " + C.sq(build) + " && mkdir -p " + C.sq(build))
+
+    var sign = Phone.setupSigning()
+    var base = "xcodebuild -project %(C.sq(Ios + "/BitIO.xcodeproj")) -scheme BitIO -configuration Release -sdk iphoneos " +
+               "-destination 'generic/platform=iOS' -archivePath %(C.sq(archive)) " +
+               "MARKETING_VERSION=%(C.sq(v["iosName"])) CURRENT_PROJECT_VERSION=%(v["code"])"
+
+    var ipa
+    if (sign != null) {
+      C.group("Archive + export (signed)")
+      Kit.mustLogged(base + " CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=%(C.sq(sign["team"])) " +
+        "CODE_SIGN_IDENTITY=%(C.sq(sign["identity"])) PROVISIONING_PROFILE_SPECIFIER=%(C.sq(sign["profile"])) " +
+        "OTHER_CODE_SIGN_FLAGS=%(C.sq("--keychain " + sign["keychain"])) archive",
+        build + "/archive.log", "xcodebuild archive")
+      var method = C.env("IOS_EXPORT_METHOD", "ad-hoc")
+      var plist = build + "/ExportOptions.plist"
+      C.writeFile(plist, [
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>",
+        "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">",
+        "<plist version=\"1.0\">",
+        "<dict>",
+        "  <key>method</key><string>%(method)</string>",
+        "  <key>teamID</key><string>%(sign["team"])</string>",
+        "  <key>signingStyle</key><string>manual</string>",
+        "  <key>signingCertificate</key><string>%(sign["identity"])</string>",
+        "  <key>provisioningProfiles</key>",
+        "  <dict><key>%(BundleId)</key><string>%(sign["profile"])</string></dict>",
+        "  <key>compileBitcode</key><false/>",
+        "  <key>stripSwiftSymbols</key><true/>",
+        "</dict>",
+        "</plist>",
         ""
       ].join("\n"))
-      deb = out + "/" + base + ".deb"
-      Kit.must("dpkg-deb --build --root-owner-group " + C.sq(root) + " " + C.sq(deb) + " >/dev/null")
-      Kit.must("dpkg-deb --info " + C.sq(deb) + " | head -n 12")
-      Kit.checksum(deb)
+      Kit.mustLogged("xcodebuild -exportArchive -archivePath %(C.sq(archive)) -exportPath %(C.sq(build + "/export")) " +
+        "-exportOptionsPlist %(C.sq(plist))", build + "/export.log", "xcodebuild -exportArchive")
+      var produced = C.capture("ls " + C.sq(build + "/export") + "/*.ipa | head -n1")
+      if (produced == "") Kit.fail("export produced no .ipa")
+      ipa = "%(out)/bit-io-%(v["name"])-ios-%(method).ipa"
+      Kit.must("cp " + C.sq(produced) + " " + C.sq(ipa))
       C.endgroup()
     } else {
-      C.warning("dpkg-deb not found - skipping the .deb")
+      C.warning("no iOS signing secrets - building an UNSIGNED .ipa (re-sign it with AltStore / Sideloadly / codesign)")
+      C.group("Archive (unsigned)")
+      Kit.mustLogged(base + " CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= archive",
+        build + "/archive.log", "xcodebuild archive")
+      C.endgroup()
+
+      C.group("Package the .ipa")
+      var app = archive + "/Products/Applications/BitIO.app"
+      if (!C.fileExists(app + "/Info.plist")) Kit.fail("archive has no BitIO.app")
+      var payload = build + "/ipa"
+      Kit.must("rm -rf " + C.sq(payload) + " && mkdir -p " + C.sq(payload + "/Payload"))
+      Kit.must("cp -R " + C.sq(app) + " " + C.sq(payload + "/Payload/BitIO.app"))
+      ipa = "%(out)/bit-io-%(v["name"])-ios-unsigned.ipa"
+      Kit.must("rm -f " + C.sq(ipa) + " && cd " + C.sq(payload) + " && zip -qry " + C.sq(ipa) + " Payload")
+      C.endgroup()
     }
+    if (sign != null) C.run("security delete-keychain " + C.sq(sign["keychain"]) + " >/dev/null 2>&1")
 
-    var rows = "| `%(base).tar.gz` | %(Kit.megabytes(tarball)) |"
-    if (deb != null) rows = rows + "\n| `%(base).deb` | %(Kit.megabytes(deb)) |"
-    C.summary("### Desktop build\n\nVersion `%(v)` (%(arch[0]))\n\n| File | Size |\n| --- | --- |\n" + rows)
-  }
-
-  // ── smoke ──────────────────────────────────────────────────────────────────
-
-  // The app has to start, open its window (headless backend) and keep running until the timeout.
-  static smoke() {
-    if (!C.fileExists(Binary)) Kit.fail("no binary - run `build` first (%(Binary))")
-    C.group("Headless start")
-    var home = Kit.abs("cache/smoke-home")
-    var binary = Kit.abs(Binary)
-    Kit.must("rm -rf " + C.sq(home) + " && mkdir -p " + C.sq(home))
-    var facade = Desktop.findFacade()
-    var libdir = facade.count > 0 ? "LD_LIBRARY_PATH=" + C.sq(C.dirname(facade[0])) + " " : ""
-    var cmd = "cd %(C.sq(App)) && HOME=%(C.sq(home)) BIT_IO_DATA=%(C.sq(Kit.abs(Data))) GUI_BACKEND=headless %(libdir)timeout 6 %(C.sq(binary))"
-    Kit.say("$ %(cmd)\n")
-    var code = C.status(cmd)
-    // 124 = still running when `timeout` stopped it: the success case for a GUI program
-    if (code != 0 && code != 124) Kit.fail("the app exited early with code %(code)")
-    Kit.say("  ok       the app stayed up for 6 seconds\n")
+    C.group("Verify the .ipa")
+    Kit.must("unzip -l " + C.sq(ipa) + " | grep -q 'Payload/BitIO.app/Info.plist'", "ipa structure")
+    Kit.must("unzip -l " + C.sq(ipa) + " | tail -n 1")
+    Kit.checksum(ipa)
     C.endgroup()
-  }
 
-  // ── install / uninstall ────────────────────────────────────────────────────
-
-  static install() {
-    Desktop.maybeSync()
-    Desktop.ensureBinary()
-    var prefix = Kit.abs(Desktop.expandHome(Opts["prefix"]))
-    C.group("Install into " + prefix)
-    Desktop.stage(prefix, prefix + "/bin/" + AppName)
-    if (Kit.have("update-desktop-database")) {
-      C.run("update-desktop-database " + C.sq(prefix + "/share/applications") + " >/dev/null 2>&1")
-    }
-    if (Kit.have("gtk-update-icon-cache")) {
-      C.run("gtk-update-icon-cache -q " + C.sq(prefix + "/share/icons/hicolor") + " >/dev/null 2>&1")
-    }
-    C.endgroup()
-    Kit.say("Installed. Start it with `%(prefix)/bin/%(AppName)` or from the application menu.\n")
-  }
-
-  static uninstall() {
-    var prefix = Kit.abs(Desktop.expandHome(Opts["prefix"]))
-    C.group("Remove from " + prefix)
-    for (rel in ["bin/" + AppName, "lib/bit-io", "share/bit-io",
-                 "share/applications/bit-io-desktop.desktop", "share/icons/hicolor/256x256/apps/bit-io.png"]) {
-      Kit.must("rm -rf " + C.sq(prefix + "/" + rel))
-    }
-    C.endgroup()
+    var state = sign != null ? "signed" : "**unsigned** (re-sign before installing)"
+    C.summary("### iOS build\n\nVersion `%(v["iosName"])` (build %(v["code"])) - %(state)" +
+              "\n\n| File | Size |\n| --- | --- |\n| `%(C.basename(ipa))` | %(Kit.megabytes(ipa)) |")
   }
 
   static usage() {
     System.print("""
-usage: build-desktop-app.wren <command> [options]
+usage: build-phone-app.wren <command> [options]
 
 commands:
-  check               layout + rule checks (gui only through hlib, versions, known H# pitfalls)
-  sync                copy index/repository.json + images/icon.png into app/desktop/data
+  check               layout + seed-data sanity checks
+  sync                copy images/icon.png + index/repository.json into both apps
   version             print the version that would be built
-  build               sync + `bit build --release` in app/desktop
-  package             build + tar.gz and .deb in dist/desktop
-  smoke               start the built app headless for a few seconds
-  install             install the release build into --prefix (default /usr/local)
-  uninstall           remove it again
+  android             Gradle release build (APK + AAB)
+  ios                 XcodeGen + xcodebuild (IPA, macOS only)
+  all                 android, then ios
 
 options:
-  --out DIR           output directory (default: dist/desktop)
-  --prefix DIR        install prefix (default: /usr/local; ~/.local for a per-user install)
-  --skip-build        package / install the binary that is already built
-  --no-sync           skip copying the index snapshot and the icon
-  --quiet             print only errors
+  --out DIR           output directory (default: dist/phone)
+  --debug             android: debug build
+  --no-sync           skip copying icons and the index snapshot
 """)
   }
 }
 
 var Command = Opts["command"]
 if (Command == "check") {
-  Desktop.check()
+  Phone.check()
 } else if (Command == "sync") {
-  Desktop.sync()
+  Opts["sync"] = true
+  Phone.syncAssets("all")
 } else if (Command == "version") {
-  Desktop.printVersion()
-} else if (Command == "build") {
-  Desktop.build()
-} else if (Command == "package") {
-  Desktop.package()
-} else if (Command == "smoke") {
-  Desktop.smoke()
-} else if (Command == "install") {
-  Desktop.install()
-} else if (Command == "uninstall") {
-  Desktop.uninstall()
+  Phone.printVersion()
+} else if (Command == "android") {
+  Phone.android()
+} else if (Command == "ios") {
+  Phone.ios()
+} else if (Command == "all") {
+  Phone.android()
+  Phone.ios()
 } else if (Command == "help") {
-  Desktop.usage()
+  Phone.usage()
 } else {
   if (Command != null) Host.err("unknown command: %(Command)\n")
-  Desktop.usage()
+  Phone.usage()
   Host.exit(2)
 }
