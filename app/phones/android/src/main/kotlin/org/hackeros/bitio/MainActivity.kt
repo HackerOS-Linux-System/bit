@@ -13,4 +13,9 @@ class MainActivity : ComponentActivity() {
         val app = application as BitApplication
         setContent { BitApp(app) }
     }
+
+    override fun onResume() {
+        super.onResume()
+        (application as BitApplication).store.refreshIfNeeded()
+    }
 }
