@@ -3,9 +3,9 @@ mod ui
 mod project
 mod build
 
-;; ── HackerScript na Androida ─────────────────────────────────────────────────
-;; Projekt z sekcją [android] w Bit.hk (albo z app/src/main/hcs). bit tylko deleguje:
-;; konfigurację Gradle, pobieranie Gradle i tłumaczenie .hcs robi `hackerc`.
+;; ── Aplikacje HackerScript: Android, Windows, iOS, macOS ─────────────────────
+;; Platformę wyznacza sekcja w Bit.hk ([android] [windows] [ios] [macos]).
+;; bit tylko deleguje: generowanie projektów i tłumaczenie .hcs robi `hackerc`.
 
 pub fn is_android(p: project::Project) -> bool is
     if project::has_section(p, "android") is return true end
@@ -21,6 +21,12 @@ fn compiler() -> string is
     return c
 end
 
+;; układ cmd/*.hcs + Bit.hk (bez app/)
+fn new_layout(p: project::Project) -> bool is
+    let root: string = project::root_of(p)
+    return dir_exists(root + "/cmd") && !dir_exists(root + "/app/src/main/hcs")
+end
+
 ;; pierwszy plik .hcs w app/src/main/hcs ("" gdy brak)
 fn first_source(p: project::Project) -> string is
     let dir: string = project::root_of(p) + "/app/src/main/hcs"
@@ -30,9 +36,9 @@ end
 pub fn build_app(p: project::Project, release: bool, verbose: bool) -> int is
     let hc: string = compiler()
     if hc == "" is return 1 end
-    let src: string = first_source(p)
+    let src: string = if new_layout(p) then "." else first_source(p) end
     if src == "" is
-        ui::fail("Android: no .hcs files in app/src/main/hcs")
+        ui::fail("Android: no .hcs files in cmd/ or app/src/main/hcs")
         return 1
     end
     if build::run_hook(p, "pre-build", verbose) != 0 is return 1 end
@@ -48,13 +54,14 @@ pub fn check_app(p: project::Project) -> int is
     if hc == "" is return 1 end
     project::cache_ensure(p)
     let out: string = project::cache_root(p) + "/android-check"
-    return build::shell_in_root(p, util::sq(hc) + " android app/src/main/hcs -o " + util::sq(out))
+    let dir: string = if new_layout(p) then "cmd" else "app/src/main/hcs" end
+    return build::shell_in_root(p, util::sq(hc) + " android " + dir + " -o " + util::sq(out))
 end
 
 ;; `bit run`: zbuduj, zainstaluj przez adb i uruchom MainActivity
 pub fn run_app(p: project::Project, release: bool, verbose: bool) -> int is
     if release is
-        ui::fail("Android: a release APK is unsigned — sign it first, then `adb install`")
+        ui::fail("Android: use `bit build --release`; `bit run` installs the debug APK")
         return 1
     end
     let id: string = project::get(p, "android", "application-id", "")
@@ -67,7 +74,7 @@ pub fn run_app(p: project::Project, release: bool, verbose: bool) -> int is
         return 1
     end
     if build_app(p, false, verbose) != 0 is return 1 end
-    let apk: string = "app/build/outputs/apk/debug/app-debug.apk"
+    let apk: string = if new_layout(p) then "build/*-debug.apk" else "app/build/outputs/apk/debug/app-debug.apk" end
     return build::shell_in_root(p, "adb install -r " + apk + " && adb shell am start -n " + util::sq(id + "/.MainActivity"))
 end
 
@@ -80,4 +87,84 @@ pub fn init(name: string) -> int is
     let hc: string = compiler()
     if hc == "" is return 1 end
     return util::run(util::sq(hc) + " android init " + util::sq(name))
+end
+
+;; ── Windows / iOS / macOS ────────────────────────────────────────────────────
+
+;; "" gdy to nie jest taki projekt
+pub fn platform_of(p: project::Project) -> string is
+    if project::has_section(p, "windows") is return "windows" end
+    if project::has_section(p, "ios") is return "ios" end
+    if project::has_section(p, "macos") is return "macos" end
+    return ""
+end
+
+pub fn is_platform(p: project::Project) -> bool is
+    return platform_of(p) != ""
+end
+
+pub fn build_platform(p: project::Project, release: bool, verbose: bool) -> int is
+    let hc: string = compiler()
+    if hc == "" is return 1 end
+    if build::run_hook(p, "pre-build", verbose) != 0 is return 1 end
+    let flag: string = if release then " --release" else ""
+    let rc: int = build::shell_in_root(p, util::sq(hc) + " build ." + flag)
+    if rc != 0 is return 1 end
+    return build::run_hook(p, "post-build", verbose)
+end
+
+;; `bit check`: tylko tłumaczenie, bez SDK platformy
+pub fn check_platform(p: project::Project) -> int is
+    let hc: string = compiler()
+    if hc == "" is return 1 end
+    project::cache_ensure(p)
+    let out: string = project::cache_root(p) + "/platform-check"
+    let tool: string = if platform_of(p) == "windows" then " csharp" else " swift"
+    return build::shell_in_root(p, util::sq(hc) + tool + " . -o " + util::sq(out))
+end
+
+;; shell_in_root dokleja zmienne przed poleceniem, więc `if` musi iść przez `sh -c`
+fn script(text: string) -> string is
+    return "sh -c " + util::sq(text)
+end
+
+pub fn run_platform(p: project::Project, release: bool, verbose: bool) -> int is
+    if build_platform(p, release, verbose) != 0 is return 1 end
+    let name: string = project::get(p, "package", "name", "app")
+    let os: string = platform_of(p)
+    if os == "windows" is
+        ;; na Linuksie/macOS przez wine, jeśli jest
+        let exe: string = "build/" + name + ".exe"
+        return build::shell_in_root(p, script("if command -v wine >/dev/null; then wine " + util::sq(exe) + "; else echo " + util::sq("gotowe: " + exe + " (uruchom w Windows)") + "; fi"))
+    end
+    if os == "macos" is
+        return build::shell_in_root(p, "open " + util::sq("cache/macos/dmg/" + name + ".app"))
+    end
+    ;; iOS: urządzenie z IOS_DEVICE_ID, podpisany build (IOS_TEAM_ID)
+    let config: string = if release then "Release" else "Debug"
+    let app: string = "cache/ios/dd/Build/Products/" + config + "-iphoneos/" + name + ".app"
+    return build::shell_in_root(p, script("if [ -z \"$IOS_DEVICE_ID\" ] || [ -z \"$IOS_TEAM_ID\" ]; then echo 'iOS: ustaw IOS_DEVICE_ID i IOS_TEAM_ID (xcrun devicectl list devices)'; exit 1; fi; xcrun devicectl device install app --device \"$IOS_DEVICE_ID\" " + util::sq(app) + " && xcrun devicectl device process launch --device \"$IOS_DEVICE_ID\" " + util::sq(project::get(p, "ios", "bundle-id", ""))))
+end
+
+;; `bit init <nazwa> --lang windows|ios|macos`
+pub fn init_platform(name: string, os: string) -> int is
+    if name == "" || !util::valid_name(util::basename(name)) is
+        ui::fail("usage: bit init <name> --lang " + os)
+        return 1
+    end
+    if dir_exists(name + "/cmd") is
+        ui::fail(name + "/cmd already exists")
+        return 1
+    end
+    let app: string = util::basename(name)
+    let section: string = "[windows]\n-> ui        => winforms\n-> installer => true\n"
+    let code: string = "use <os:windows>\nuse <lang:c#>\n\nusing System.Windows.Forms\n\n@STAThread\nfun main() [\n    MessageBox.Show(\"HackerScript\")\n]\n"
+    if os != "windows" is
+        section = "[" + os + "]\n-> bundle-id => org.example." + app + "\n"
+        code = "use <os:" + os + ">\nuse <lang:swift>\n\nimport SwiftUI\n\n@main\nstruct MainApp: App [\n    let body: some Scene [\n        WindowGroup [\n            Text(\"HackerScript\")\n        ]\n    ]\n]\n"
+    end
+    let hk: string = "[package]\n-> name    => " + app + "\n-> version => 0.1.0\n-> lang    => hs\n\n" + section
+    let entry: string = if os == "windows" then "main.hcs" else "MainApp.hcs"
+    ui::note("created " + name + " (" + os + "): cd " + name + " && bit build")
+    return util::run("mkdir -p " + util::sq(name + "/cmd") + " && printf '%b' " + util::sq(hk) + " > " + util::sq(name + "/Bit.hk") + " && printf '%b' " + util::sq(code) + " > " + util::sq(name + "/cmd/" + entry))
 end
