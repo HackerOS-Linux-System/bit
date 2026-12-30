@@ -534,11 +534,8 @@ pub fn gen_warnings(p: Project) -> [string] is
     let path: string = p.pj_root + "/" + entry
     if !file_exists(path) is return out end
     let header: string = extract_gen(path)
-    let want: string = string_lower(v)
-    if header == "" is
-        out = array_push(out, entry + " has no `using <gen " + want + ">` header — Bit.hk declares gen => " + v)
-    else if header != want is
-        out = array_push(out, entry + " says `using <" + (if header == "rolling" then "rolling" else "gen " + header) + ">` but Bit.hk declares gen => " + v)
+    if header != "" is
+        out = array_push(out, entry + " has a `using <…>` header — Hacker Lang 1.0 removed it; delete that line")
     end
     return out
 end
