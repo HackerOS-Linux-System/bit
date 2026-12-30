@@ -96,11 +96,8 @@ fn stub_source(lang: string, name: string, is_lib: bool, gen: string) -> string 
         end
         return "!! Witaj w HackerScript!\n\nfun main() [\n    log(\"Hello from " + name + "!\")\n    end\n]\n"
     end
-    ;; Hacker Lang: `using <gen N>` (or `using <rolling>`) must be the first real line of the
-    ;; file for `extract_gen` to pick it up — written here so Bit.hk's `-> gen` and the entry
-    ;; file's own header agree from the moment `bit init --lang hl --gen N` creates the project.
-    let gen_header: string = if gen == "" then "" else if string_lower(gen) == "rolling" then "using <rolling>\n" else "using <gen " + gen + ">\n"
-    return gen_header + "/// " + name + "\n\n~> Hello from " + name + "!\n"
+    ;; Hacker Lang 1.0: no `using <gen N>` header; `\\\ ` is the documentation comment
+    return "\\\\\\ " + name + "\n\n~> Hello from " + name + "!\n"
 end
 
 fn stub_path(lang: string, is_lib: bool) -> string is
