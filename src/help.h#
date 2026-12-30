@@ -161,7 +161,7 @@ pub fn print(version: string) is
     ui::blank()
     section("PROJECT", "", "coral", "orchid")
     row("    init [name] [--lang h#|hl|hs] [--lib] [--gen N|rolling]   new project (or initialise the current directory)")
-    row("      --gen is Hacker Lang only ([package] -> gen in Bit.hk); writes a matching `using <gen N>` into the entry file")
+    row("      --gen is Hacker Lang only ([package] -> gen in Bit.hk)")
     row("    build [--release] [--target h#|hl|hs] [--platform P] [--emit bin|hlib|so|a|rlib|obj]")
     row("      [--bin NAME] [--wasm] [--jar] [--library]   extra binaries (src/bin/*.h#, cmd/bin/*.hcs), wasm32, jar, rlib")
     row("    build --target wasm          H# → WebAssembly (app.js + app.wasm) through emcc; bit sets up emsdk in cache/env/emsdk")
