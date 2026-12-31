@@ -540,7 +540,7 @@ end
 ;; The "linguist" card: share of each language in the repository, by bytes.
 fn langs_panel(s: state::St) -> Element is
     if s.tree_res.state == state::ready() && !s.langs_done is
-        s.langs = langs::breakdown(s.tree)
+        s.langs = langs::breakdown(s.tree, s.natives)
         s.langs_done = true
     end
     let k: List_Element = List_Element_new()
