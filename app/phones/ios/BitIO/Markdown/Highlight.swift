@@ -830,8 +830,8 @@ private func lexHackerLang(_ text: String, _ out: Out) {
                 inExportList = false
                 continue
             }
-            if s.hasPrefix(";;;") { out.push(.doc, s); continue }
-            if s.hasPrefix(";;") { out.push(.com, s); continue }
+            if s.hasPrefix("\\\\\\") { out.push(.doc, s); continue }
+            if s.hasPrefix("\\\\") { out.push(.com, s); continue }
             if s.hasPrefix("|") && at(sc, 1) != ">" && at(sc, 1) != "|" {
                 out.push(.op, "|")
                 hlInline(out, rest(1), .expr)
@@ -841,8 +841,8 @@ private func lexHackerLang(_ text: String, _ out: Out) {
 
         // comments and shebang
         if s.hasPrefix("#!") { out.push(.com, s); continue }
-        if s.hasPrefix("///") || s.hasPrefix(";;;") { out.push(.doc, s); continue }
-        if s.hasPrefix(";;") { out.push(.com, s); continue }
+        if s.hasPrefix("\\\\\\") { out.push(.doc, s); continue }
+        if s.hasPrefix("\\\\") { out.push(.com, s); continue }
 
         // // tool [apt-package]   — dependency declaration
         if s.hasPrefix("//") {
