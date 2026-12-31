@@ -5,7 +5,7 @@ let LANGUAGE_COLORS_SPEC = cat([
     "HTML=#e34c26;CSS=#563d7c;Shell=#89e051;PowerShell=#012456;Scala=#c22d40;Haskell=#5e5086;Lua=#000080;",
     "Perl=#0298c3;R=#198CE7;Objective-C=#438eff;Elixir=#6e4a7e;Clojure=#db5855;Zig=#ec915c;OCaml=#3be133;",
     "Erlang=#B83998;Julia=#a270ba;Vim script=#199f4b;Vue=#41b883;Svelte=#ff3e00;Assembly=#6E4C13;",
-    "Crystal=#000100;Nim=#ffc200;Solidity=#AA6746"
+    "Odin=#60AFFE;Crystal=#000100;Nim=#ffc200;Solidity=#AA6746"
 ])
 
 let EXT_LANG_SPEC = cat([
@@ -24,6 +24,63 @@ const FALLBACK_COLOR = "#8f8fa3"
 
 let lang_colors = kv_table(LANGUAGE_COLORS_SPEC)
 let ext_lang = kv_table(EXT_LANG_SPEC)
+
+!! Bloki `native {jezyk} [ ... ]` licza sie jako ten jezyk, nie jako HackerScript.
+const NATIVE_TOP = "!>[\\s\\S]*?<!|!![^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|\\bnative\\s*\\{([^}\\n]*)\\}\\s*\\["
+const NATIVE_C = "//[^\\n]*|/\\*[\\s\\S]*?\\*/|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])'|\\[|\\]"
+const NATIVE_HASH = "#[^\\n]*|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|\\[|\\]"
+const NATIVE_JS = "//[^\\n]*|/\\*[\\s\\S]*?\\*/|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`[^`]*`|\\[|\\]"
+let native_names = kv_table("rust=Rust;c=C;c++=C++;cpp=C++;python=Python;go=Go;zig=Zig;odin=Odin;crystal=Crystal;java=Java;javascript=JavaScript;js=JavaScript")
+
+fun native_spans(text: Str) [
+    let out = []
+    let n = text.length
+    let i = 0
+    let depth = 0
+    let start = 0
+    let lang = ""
+    let inner = NATIVE_C
+    while i < n [
+        let pat = NATIVE_TOP
+        if depth > 0 [
+            pat = inner
+        ]
+        let m = re_sticky(pat, text, i)
+        if is_null(m) [
+            i = i + 1
+            continue
+        ]
+        let tok = m[0]
+        if depth == 0 [
+            if tok.startsWith("native") [
+                let raw = m[1].trim()
+                let low = raw.toLowerCase()
+                lang = raw
+                if js_has(native_names, low) [
+                    lang = js_get(native_names, low)
+                ]
+                inner = NATIVE_C
+                if low == "python" [
+                    inner = NATIVE_HASH
+                ]
+                if low == "js" or low == "javascript" [
+                    inner = NATIVE_JS
+                ]
+                depth = 1
+                start = i + tok.length
+            ]
+        ] elif tok == "[" [
+            depth = depth + 1
+        ] elif tok == "]" [
+            depth = depth - 1
+            if depth == 0 [
+                out.push([lang, i - start])
+            ]
+        ]
+        i = i + tok.length
+    ]
+    end out
+]
 
 struct LangShare [
     name: Str,
@@ -73,6 +130,14 @@ fun extension_of(path: Str) -> Str [
     end name.slice(dot + 1).toLowerCase()
 ]
 
+fun add_bytes(totals, order, lang: Str, n) [
+    if not js_has(totals, lang) [
+        js_set(totals, lang, 0)
+        order.push(lang)
+    ]
+    js_set(totals, lang, js_num(totals, lang) + n)
+]
+
 !! Udzial jezykow w bajtach (entries: lista {path, size}); posortowane malejaco.
 fun breakdown_from_files(files) -> List<LangShare> [
     let totals = js_new_obj()
@@ -92,11 +157,15 @@ fun breakdown_from_files(files) -> List<LangShare> [
         if lang == "" [
             continue
         ]
-        if not js_has(totals, lang) [
-            js_set(totals, lang, 0)
-            order.push(lang)
+        let rest = js_num(f, "size")
+        if lang == "HackerScript" and not is_null(f.text) and f.text.length > 0 [
+            for span in native_spans(f.text) [
+                let moved = Math.round(js_num(f, "size") * span[1] / f.text.length)
+                add_bytes(totals, order, span[0], moved)
+                rest = rest - moved
+            ]
         ]
-        js_set(totals, lang, js_num(totals, lang) + js_num(f, "size"))
+        add_bytes(totals, order, lang, rest)
     ]
     let sum = 0
     for l in order [
