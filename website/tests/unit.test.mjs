@@ -195,13 +195,13 @@ test("HackerScript highlighting: !! !!! !> <! comments, get <std:io>, fun names,
 test("Hacker Lang highlighting covers the line prefixes of the lexer", () => {
   const k = kinds(b.highlight(
     [
-      "#!/usr/bin/env hl", ";;; doc", ";; c", "/// d", "// ninja [ninja-build]", "using <gen 2>", "# <main/colors> | x", "<< ./lib.hl", "<* dir",
+      "#!/usr/bin/env hl", "\\\\\\ doc", "\\\\ c", "// ninja [ninja-build]", "using <gen 2>", "# <main/colors> | x", "<< ./lib.hl", "<* dir",
       "% n: int = 42", "~> hi @n", "$( 1 + @n ) -> @r", "> ls -la /tmp | grep a |> @o", "^> id -u", "/> cat f", "& sleep 1",
       ":: hr 60", ": f def", ":: arena <1024> def", ":* worker def", "-- f", "*-- ch", "*> hsh cmd", "_> run.sh [shell] def",
       "=> NAME = v", "@ x in a b", "?~ @n < 5", "? ok", "?switch @n", "_3", "done",
     ].join("\n"), "hl", ""));
   for (const want of [
-    "com:#!/usr/bin/env hl", "doc:;;; doc", "com:;; c", "doc:/// d", "attr://", "mod:ninja", "kw:using", "mod:<gen 2>",
+    "com:#!/usr/bin/env hl", "doc:\\\\\\ doc", "com:\\\\ c", "attr://", "mod:ninja", "kw:using", "mod:<gen 2>",
     "kw:#", "mod:<main/colors>", "kw:<<", "kw:<*", "kw:%", "var:n", "type:int", "num:42", "kw:~>", "var:@n", "kw:$(", "var:@r",
     "fn:ls", "attr:-la", "mod:/tmp", "fn:grep", "op:|>", "var:@o", "kw:^>", "kw:/>", "kw:&", "kw:::", "fn:hr", "fn:f", "kw:def",
     "num:<1024>", "kw::*", "fn:worker", "kw:--", "kw:*--", "kw:*>", "kw:_>", "mod:run.sh", "type:[shell]", "kw:=>", "var:NAME",
@@ -405,4 +405,10 @@ test("dom_add flattens lists, turns strings into text and skips null/false", () 
   const d = win.document.createElement("div");
   b.dom_add(d, ["a", 1, null, false, [win.document.createElement("b"), ["c"]]]);
   assert.equal(d.innerHTML, "a1<b></b>c");
+});
+
+test("native blocks count as their own language", () => {
+  const text = "fun a() [\n]\nnative {C++} [\n  int x[2] = {0}; // ]\n]\n";
+  const r = plain(b.breakdown_from_files([{ path: "a.hcs", size: text.length, text }]));
+  assert.deepEqual(r.map((x) => x.name).sort(), ["C++", "HackerScript"]);
 });
