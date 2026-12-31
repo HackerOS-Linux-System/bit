@@ -63,7 +63,7 @@ end
 fn comment_marker(fam: string) -> string is
     if fam == "hsharp" is return ";;" end
     if fam == "hackerscript" is return "!!" end
-    if fam == "hackerlang" is return "!" end
+    if fam == "hackerlang" is return "\\\\" end
     if fam == "hk" is return "!" end
     if fam == "rust" || fam == "clike" is return "//" end
     if fam == "hash" is return "#" end
