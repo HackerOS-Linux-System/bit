@@ -676,8 +676,8 @@ private fun lexHackerLang(text: String, out: Out) {
                 inExportList = false
                 continue
             }
-            if (s.startsWith(";;;")) { out.push(Tok.DOC, s); continue }
-            if (s.startsWith(";;")) { out.push(Tok.COM, s); continue }
+            if (s.startsWith("\\\\\\")) { out.push(Tok.DOC, s); continue }
+            if (s.startsWith("\\\\")) { out.push(Tok.COM, s); continue }
             if (s.startsWith("|") && s.getOrNull(1) != '>' && s.getOrNull(1) != '|') {
                 out.push(Tok.OP, "|")
                 hlInline(out, rest(1), Mode.EXPR)
@@ -687,8 +687,8 @@ private fun lexHackerLang(text: String, out: Out) {
 
         // comments and shebang
         if (s.startsWith("#!")) { out.push(Tok.COM, s); continue }
-        if (s.startsWith("///") || s.startsWith(";;;")) { out.push(Tok.DOC, s); continue }
-        if (s.startsWith(";;")) { out.push(Tok.COM, s); continue }
+        if (s.startsWith("\\\\\\")) { out.push(Tok.DOC, s); continue }
+        if (s.startsWith("\\\\")) { out.push(Tok.COM, s); continue }
 
         // // tool [apt-package]   — dependency declaration
         if (s.startsWith("//")) {
