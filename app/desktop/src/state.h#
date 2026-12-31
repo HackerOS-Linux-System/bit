@@ -108,6 +108,8 @@ pub struct St is
     pub snap_res: Res
     pub snap_dir: string          ;; the library's root inside the snapshot, "" = none
     pub langs: [langs::Share]
+    pub natives: [langs::Native]
+    pub natives_asked: bool
     pub langs_done: bool
     ;; API tab
     pub api_state: int
@@ -161,7 +163,7 @@ pub fn st_new(version: string) -> St is
         tree: model::empty_tree(), tree_res: res_new(), dir: "",
         file_path: "", file_res: res_new(), file_text: "", file_el: 0, file_has: false, file_lines: 0, file_note: "", file_md: false, fv_tokens: [], fv_first: 0, fv_last: 0,
         goto_line: 0, gv_first: 0, gv_last: 0,
-        snap_res: res_new(), snap_dir: "", langs: [], langs_done: false,
+        snap_res: res_new(), snap_dir: "", langs: [], natives: [], natives_asked: false, langs_done: false,
         api_state: 0, api_items: [], api_files: [], api_pos: 0, api_q: "", api_kind: "", api_shown: API_STEP,
         src_filter: "", src_query: "", src_hits: [], src_mode: 0, src_cut: false,
         pin_res: res_new(), pin_sha: "", pin_date: "", pin_moved: false, ver_state: 0, ver_msg: "",
