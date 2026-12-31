@@ -155,21 +155,60 @@ private val LANGUAGE_COLORS: Map<String, Long> = mapOf(
     "Vue" to 0xFF41B883,
     "Svelte" to 0xFFFF3E00,
     "Assembly" to 0xFF6E4C13,
+    "Odin" to 0xFF60AFFE,
     "Crystal" to 0xFF000100,
     "Nim" to 0xFFFFC200,
     "Solidity" to 0xFFAA6746,
 )
 
+private val NATIVE_TOP = Regex("""!>[\s\S]*?<!|!![^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\bnative\s*\{([^}\n]*)\}\s*\[""")
+private val NATIVE_C = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'|\[|\]""")
+private val NATIVE_HASH = Regex("""#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[|\]""")
+private val NATIVE_JS = Regex("""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`|\[|\]""")
+private val NATIVE_NAMES = mapOf("rust" to "Rust", "c" to "C", "c++" to "C++", "cpp" to "C++", "python" to "Python", "go" to "Go", "zig" to "Zig", "odin" to "Odin", "crystal" to "Crystal", "java" to "Java", "javascript" to "JavaScript", "js" to "JavaScript")
+
+/** `native {lang} [ ... ]` blocks in a .hcs file: language to number of characters. */
+private fun nativeSpans(text: String): List<Pair<String, Int>> {
+    val out = ArrayList<Pair<String, Int>>()
+    var pos = 0
+    while (true) {
+        val head = NATIVE_TOP.find(text, pos) ?: break
+        pos = head.range.last + 1
+        if (!head.value.startsWith("native")) continue
+        val raw = head.groupValues[1].trim()
+        val low = raw.lowercase()
+        val inner = when (low) { "python" -> NATIVE_HASH; "js", "javascript" -> NATIVE_JS; else -> NATIVE_C }
+        val start = pos
+        var depth = 1
+        while (depth > 0) {
+            val t = inner.find(text, pos) ?: return out
+            pos = t.range.last + 1
+            if (t.value == "[") depth++ else if (t.value == "]") depth--
+        }
+        out.add((NATIVE_NAMES[low] ?: raw) to (pos - 1 - start))
+    }
+    return out
+}
+
 private class LangShare(val name: String, val pct: Double)
 
 /** Languages by share of bytes, biggest first. */
-private fun breakdown(items: List<TreeItem>): List<LangShare> {
+private fun breakdown(items: List<TreeItem>, sources: Map<String, String>): List<LangShare> {
     val totals = HashMap<String, Long>()
     for (item in items) {
         if (item.isDir) continue
         val ext = extOf(item.path)
         val lang = EXTENSION_TO_LANGUAGE[ext] ?: EXTENSION_TO_LANGUAGE[ext.substringAfterLast('.')] ?: continue
-        totals[lang] = (totals[lang] ?: 0L) + item.size
+        var rest = item.size.toLong()
+        val text = sources[item.path]
+        if (lang == "HackerScript" && !text.isNullOrEmpty()) {
+            for ((name, chars) in nativeSpans(text)) {
+                val moved = item.size.toLong() * chars / text.length
+                totals[name] = (totals[name] ?: 0L) + moved
+                rest -= moved
+            }
+        }
+        totals[lang] = (totals[lang] ?: 0L) + rest
     }
     val sum = totals.values.sum().toDouble()
     if (sum <= 0.0) return emptyList()
@@ -246,7 +285,14 @@ fun LanguagesCard(gh: GithubRepo, ref: String, repo: BitRepository) {
     val tree by rememberLoad(gh, ref) { repo.loadTree(gh, ref) }
     val t = tree
     if (t !is Load.Ok) return
-    val shares = remember(t.value) { breakdown(t.value.items) }
+    val sources by produceState(emptyMap<String, String>(), t.value) {
+        val found = HashMap<String, String>()
+        for (item in t.value.items.filter { !it.isDir && extOf(it.path) == "hcs" }.take(60)) {
+            runCatching { repo.loadFile(gh, ref, item.path).value }.getOrNull()?.let { found[item.path] = it }
+        }
+        value = found
+    }
+    val shares = remember(t.value, sources) { breakdown(t.value.items, sources) }
     if (shares.isEmpty()) return
 
     val shown = shares.take(6)
