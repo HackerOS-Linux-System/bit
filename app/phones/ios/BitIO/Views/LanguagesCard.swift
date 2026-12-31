@@ -114,10 +114,43 @@ private let languageColors: [String: UInt32] = [
     "Vue": 0x41B883,
     "Svelte": 0xFF3E00,
     "Assembly": 0x6E4C13,
+    "Odin": 0x60AFFE,
     "Crystal": 0x000100,
     "Nim": 0xFFC200,
     "Solidity": 0xAA6746,
 ]
+
+private let nativeNames = ["rust": "Rust", "c": "C", "c++": "C++", "cpp": "C++", "python": "Python", "go": "Go", "zig": "Zig", "odin": "Odin", "crystal": "Crystal", "java": "Java", "javascript": "JavaScript", "js": "JavaScript"]
+
+/// `native {lang} [ ... ]` blocks in a .hcs file: language and number of UTF-16 units.
+private func nativeSpans(_ text: String) -> [(String, Int)] {
+    let ns = text as NSString
+    func regex(_ p: String) -> NSRegularExpression? { try? NSRegularExpression(pattern: p) }
+    guard let top = regex(#"!>[\s\S]*?<!|!![^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\bnative\s*\{([^}\n]*)\}\s*\["#), let c = regex(#"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'|\[|\]"#),
+          let hash = regex(#"#[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\[|\]"#), let js = regex(#"//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`[^`]*`|\[|\]"#) else { return [] }
+    var out: [(String, Int)] = []
+    var pos = 0
+    func next(_ r: NSRegularExpression) -> NSTextCheckingResult? {
+        let m = r.firstMatch(in: text, range: NSRange(location: pos, length: ns.length - pos))
+        if let m = m { pos = NSMaxRange(m.range) }
+        return m
+    }
+    while let head = next(top) {
+        if head.range(at: 1).location == NSNotFound { continue }
+        let raw = ns.substring(with: head.range(at: 1)).trimmingCharacters(in: .whitespaces)
+        let low = raw.lowercased()
+        let inner = low == "python" ? hash : (low == "js" || low == "javascript" ? js : c)
+        let start = pos
+        var depth = 1
+        while depth > 0 {
+            guard let t = next(inner) else { return out }
+            let v = ns.substring(with: t.range)
+            if v == "[" { depth += 1 } else if v == "]" { depth -= 1 }
+        }
+        out.append((nativeNames[low] ?? raw, pos - 1 - start))
+    }
+    return out
+}
 
 private struct LangShare: Identifiable {
     let name: String
@@ -135,12 +168,20 @@ private func colorOf(_ name: String) -> Color { rgb(languageColors[name] ?? 0x8F
 private func needsOutline(_ name: String) -> Bool { name == "hk" || name == "HackerScript" }
 
 /// Languages by share of bytes, biggest first.
-private func breakdown(_ items: [TreeItem]) -> [LangShare] {
+private func breakdown(_ items: [TreeItem], _ sources: [String: String] = [:]) -> [LangShare] {
     var totals: [String: Int] = [:]
     for item in items where !item.isDir {
         let ext = extOf(item.path)
         guard let lang = extensionToLanguage[ext] ?? extensionToLanguage[String(ext.split(separator: ".").last ?? "")] else { continue }
-        totals[lang, default: 0] += item.size
+        var rest = item.size
+        if lang == "HackerScript", let text = sources[item.path], !text.isEmpty {
+            for (name, units) in nativeSpans(text) {
+                let moved = item.size * units / (text as NSString).length
+                totals[name, default: 0] += moved
+                rest -= moved
+            }
+        }
+        totals[lang, default: 0] += rest
     }
     let sum = Double(totals.values.reduce(0, +))
     if sum <= 0 { return [] }
@@ -244,6 +285,11 @@ struct LanguagesCard: View {
             guard case let .ok(tree, _)? = await runLoad({ try await repo.loadTree(gh, ref: ref) }) else { return }
             shares = breakdown(tree.items)
             truncated = tree.truncated
+            var sources: [String: String] = [:]
+            for item in tree.items.filter({ !$0.isDir && $0.path.lowercased().hasSuffix(".hcs") }).prefix(60) {
+                if let file = try? await repo.loadFile(gh, ref: ref, path: item.path) { sources[item.path] = file.value }
+            }
+            if !sources.isEmpty { shares = breakdown(tree.items, sources) }
         }
     }
 
