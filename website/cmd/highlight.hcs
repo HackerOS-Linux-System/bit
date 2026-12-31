@@ -567,11 +567,11 @@ fun hl_line(out, s: Str) [
             hl_in_export = false
             end 0
         ]
-        if s.startsWith(";;;") [
+        if s.startsWith("\\\\\\") [
             out_push(out, "doc", s)
             end 0
         ]
-        if s.startsWith(";;") [
+        if s.startsWith("\\\\") [
             out_push(out, "com", s)
             end 0
         ]
@@ -585,11 +585,11 @@ fun hl_line(out, s: Str) [
         out_push(out, "com", s)
         end 0
     ]
-    if s.startsWith("///") or s.startsWith(";;;") [
+    if s.startsWith("\\\\\\") [
         out_push(out, "doc", s)
         end 0
     ]
-    if s.startsWith(";;") [
+    if s.startsWith("\\\\") [
         out_push(out, "com", s)
         end 0
     ]
