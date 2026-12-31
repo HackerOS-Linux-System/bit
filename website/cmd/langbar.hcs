@@ -152,6 +152,19 @@ async fun lb_run() [
         age = res.age
     ]
     lb_render(shares, age)
+    let fetched = 0
+    for f in res.value.files [
+        if extension_of(f.path) == "hcs" and fetched < 60 [
+            let raw = await fetch_raw(lb_repo, f.path)
+            if not raw.failed and raw.found [
+                f.text = raw.text
+                fetched = fetched + 1
+            ]
+        ]
+    ]
+    if fetched > 0 [
+        lb_render(breakdown_from_files(res.value.files), age)
+    ]
 ]
 
 fun mount_lang_bar(repo: Repo) [
