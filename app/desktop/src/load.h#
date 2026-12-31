@@ -197,6 +197,8 @@ fn reset_resources(s: state::St, keep_rels: bool) is
     s.snap_dir = ""
     s.langs = []
     s.langs_done = false
+    s.natives = []
+    s.natives_asked = false
     s.api_state = 0
     s.api_items = []
     s.api_files = []
@@ -418,8 +420,46 @@ pub fn set_ref(app: App, s: state::St, ref: string) is
     s.tab = 0
 end
 
+;; .hcs sources are needed to split their native {...} blocks out of the language bar.
+fn add_natives(s: state::St, path: string, text: string) is
+    let found: [langs::Native] = langs::native_spans(path, text, item_size(s, path))
+    let mut i: int = 0
+    while i < array_len(found) is
+        s.natives = array_push(s.natives, found[i])
+        i += 1
+    end
+    s.langs_done = false
+end
+
+fn load_natives(app: App, s: state::St) is
+    if s.natives_asked || s.tree_res.state != state::ready() is return end
+    s.natives_asked = true
+    let g: model::Gh = model::parse_github(state::current(s).target)
+    let mut i: int = 0
+    let mut used: int = 0
+    while i < array_len(s.tree.items) && used < 60 is
+        let it: model::Item = s.tree.items[i]
+        i += 1
+        if it.is_dir || util::ext_of(it.path) != "hcs" || it.size > MAX_VIEW_BYTES is continue end
+        used += 1
+        let p: string = s.snap_dir + "/" + it.path
+        if s.snap_dir != "" && file_exists(p) is
+            add_natives(s, it.path, file_read(p))
+            continue
+        end
+        let key: string = file_key(s, it.path)
+        let hit: Hit = lookup(key, TTL_FILE)
+        if hit.used is
+            add_natives(s, it.path, hit.body)
+        else is
+            spawn(app, s, make_id("hcs", s.gen, 0, key), raw_url(g, state::eff_ref(s), it.path), false, false)
+        end
+    end
+end
+
 ;; Loads what a tab needs the first time it is shown.
 pub fn ensure_tab(app: App, s: state::St) is
+    load_natives(app, s)
     if s.tab == 1 && s.api_state == 0 is api_start(s) end
     if s.tab == 2 && s.snap_res.state == state::failed() && s.tree_res.state == state::idle() is load_tree(app, s) end
     if s.tab == 3 && s.rel_res.state == state::idle() is load_releases(app, s) end
@@ -729,10 +769,14 @@ pub fn on_net(app: App, s: state::St, id: string, out: string, net_err: string, 
     else if purpose == "tree" is
         if o.ok is
             got_tree(s, 200, o.body, o.stale, o.age)
+            load_natives(app, s)
         else is
             s.tree_res.state = state::failed()
             s.tree_res.err = o.err
         end
+    else if purpose == "hcs" is
+        let prefix: string = file_key(s, "")
+        if o.ok && string_find(key, prefix) == 0 is add_natives(s, string_slice(key, string_len(prefix), string_len(key)), o.body) end
     else if purpose == "file" is
         if key != file_key(s, s.file_path) is return end
         if o.ok is
@@ -852,6 +896,7 @@ fn got_snapshot(app: App, s: state::St, key: string, out: string, exit_code: int
     s.snap_res.state = state::ready()
     s.snap_res.stale = string_contains(out, "stale")
     list_snapshot(s)
+    load_natives(app, s)
 end
 
 pub fn item_size(s: state::St, path: string) -> int is
