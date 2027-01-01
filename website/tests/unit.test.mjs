@@ -12,7 +12,7 @@ const HACKERC = process.env.HACKERC || "hackerc";
 let b; // window.bitio
 let win;
 
-before(() => {
+before(async () => {
   const out = mkdtempSync(join(tmpdir(), "bitio-probe-"));
   const res = spawnSync(HACKERC, ["website", "probe.hcs", "-o", out], { cwd: here, encoding: "utf8" });
   const log = `${res.stdout}${res.stderr}`;
@@ -25,6 +25,8 @@ before(() => {
   win.TextDecoder = TextDecoder;
   win.crypto.subtle || Object.defineProperty(win, "crypto", { value: globalThis.crypto });
   win.eval(readFileSync(join(out, "app.js"), "utf8"));
+  // main() startuje dopiero po DOMContentLoaded
+  if (win.document.readyState === "loading") await new Promise((r) => win.document.addEventListener("DOMContentLoaded", r));
   b = win.bitio;
   assert.ok(b && typeof b.parse_hk === "function", "probe loaded");
 });
@@ -274,10 +276,10 @@ test("API parser: H# methods in impl blocks and /// docs", () => {
   assert.equal(b.parse_api_file(": a def\ndone", "a.hl")[0].name, "a");
 });
 
-test("app downloads point at the v0.5 release assets; HackerOS gets the unpack command", () => {
+test("app downloads point at the v0.5 release assets; HackerOS gets the hpm command", () => {
   assert.equal(b.APP_ANDROID_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-android-app.apk");
   assert.equal(b.APP_IOS_URL, "https://github.com/HackerOS-Linux-System/bit/releases/download/v0.5/bit-io-ios-app.ipa");
-  assert.equal(b.HACKEROS_COMMAND, "hacker unpack bit-app");
+  assert.equal(b.HACKEROS_COMMAND, "hpm install bit-app");
 });
 
 // ---- Markdown: sanitizacja (nowe testy; renderer jest teraz w HackerScript) ----
