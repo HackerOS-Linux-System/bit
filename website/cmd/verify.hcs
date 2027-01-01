@@ -21,6 +21,38 @@ fun untag(s: Str) -> Str [
     end t.trim().toLowerCase()
 ]
 
+!! SHA-256 (hex) przez WebCrypto.
+async fun sha256_buf(bytes) -> Str [
+    let digest = await window.crypto.subtle.digest("SHA-256", bytes)
+    let octets = Reflect.construct(Uint8Array, [digest])
+    let hex = ""
+    let i = 0
+    while i < octets.length [
+        hex = hex + octets[i].toString(16).padStart(2, "0")
+        i = i + 1
+    ]
+    end hex
+]
+
+async fun sha256_str(text: Str) -> Str [
+    end await sha256_buf(Reflect.construct(TextEncoder, []).encode(text))
+]
+
+!! Porzadek bajtowy UTF-8, jak `LC_ALL=C sort`.
+fun compare_bytes(a: Str, b: Str) -> Int [
+    let enc = Reflect.construct(TextEncoder, [])
+    let x = enc.encode(a)
+    let y = enc.encode(b)
+    let i = 0
+    while i < x.length and i < y.length [
+        if x[i] != y[i] [
+            end x[i] - y[i]
+        ]
+        i = i + 1
+    ]
+    end x.length - y.length
+]
+
 fun row_cmp(a, b) [
     end compare_bytes(a.name, b.name)
 ]
