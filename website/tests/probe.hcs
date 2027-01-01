@@ -19,6 +19,8 @@ include <../cmd/deps>
 include <../cmd/source>
 include <../cmd/apidoc>
 include <../cmd/getapp>
+include <../cmd/diff>
+include <../cmd/verify>
 
 fun main() [
     let api = js_new_obj()
@@ -84,5 +86,9 @@ fun main() [
     js_set(api, "dom_add", dom_add)
     js_set(api, "replace_url", replace_url)
     js_set(api, "try_call", try_call)
+    js_set(api, "diff_lines", diff_lines)
+    js_set(api, "manifest_changes", manifest_changes)
+    js_set(api, "sha256_str", sha256_str)
+    js_set(api, "combine_checksum", combine_checksum)
     window.bitio = api
 ]
