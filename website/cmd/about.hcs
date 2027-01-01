@@ -1,4 +1,15 @@
 use <mode:website>
+use <site:lang=en>
+
+head {
+<meta name="description" content="How to use bit, the package manager for H#, Hacker Lang and HackerScript.">
+<meta name="theme-color" content="#ec4899">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bit.io">
+<meta property="og:title" content="Docs — bit.io">
+<meta property="og:description" content="How to use bit, the package manager for H#, Hacker Lang and HackerScript.">
+<link rel="icon" type="image/png" href="images/icon.png">
+}
 !! Dokumentacja `bit` (strona statyczna budowana z kodu).
 include <jsutil>
 include <platform>
@@ -62,7 +73,7 @@ fun places_table() [
 ]
 
 fun main() [
-    head_setup("Docs — bit.io", "How to use bit, the package manager for H#, Hacker Lang and HackerScript.")
+    page_title("Docs — bit.io")
     let main_el = page_shell("docs", "wrap page", true)
     dom_add(main_el, [
         h("h1", "", ["bit ", h("span", "grad", ["docs"])]),
